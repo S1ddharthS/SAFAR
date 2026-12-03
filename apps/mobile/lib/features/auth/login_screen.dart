@@ -48,6 +48,15 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     }
   }
 
+  Future<void> _quickLogin(String email, {String password = 'safar-demo-123'}) async {
+    setState(() {
+      _error = null;
+      _email.text = email;
+      _password.text = password;
+    });
+    await _submit();
+  }
+
   @override
   Widget build(BuildContext context) {
     final palette = context.safar;
@@ -99,6 +108,58 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                     ),
                     const SizedBox(height: 16),
                   ],
+                  Container(
+                    margin: const EdgeInsets.only(bottom: 20),
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: palette.raised,
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(color: palette.line),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Icon(Icons.stars_rounded, size: 16, color: palette.ember),
+                            const SizedBox(width: 6),
+                            Text(
+                              'DEMO SIGN IN · 1-TAP ACCESS',
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: 1.2,
+                                color: palette.ember,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 10),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            ActionChip(
+                              avatar: const Text('🇮🇳', style: TextStyle(fontSize: 14)),
+                              label: const Text('Arjun Mehta (India Demo)'),
+                              tooltip: 'Sign in with Rajasthan & Kerala journeys',
+                              backgroundColor: palette.emberSoft,
+                              side: BorderSide(color: palette.ember.withValues(alpha: 0.4)),
+                              onPressed: _busy ? null : () => _quickLogin('arjun@safar.demo'),
+                            ),
+                            ActionChip(
+                              avatar: const Text('🇯🇵', style: TextStyle(fontSize: 14)),
+                              label: const Text('Mira Okafor (Japan Demo)'),
+                              tooltip: 'Sign in with Kyoto journey',
+                              backgroundColor: palette.surface,
+                              side: BorderSide(color: palette.line),
+                              onPressed: _busy ? null : () => _quickLogin('mira@safar.demo'),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
                   TextFormField(
                     controller: _email,
                     keyboardType: TextInputType.emailAddress,

@@ -54,11 +54,13 @@ async def lifespan(app: FastAPI):
     if settings.auto_seed:
         from app.db.context import system_context
         from app.seed import seed_if_needed
+        from app.seed_india import seed_indian_demo
 
         db = SessionLocal()
         try:
             with system_context(db):
                 seed_if_needed(db)
+                seed_indian_demo(db)
         finally:
             db.close()
     yield

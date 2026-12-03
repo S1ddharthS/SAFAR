@@ -358,6 +358,7 @@ def _mk_activity(
     access_chain: dict | None = None,
     verified_days_ago: int | None = None,
     fragile: bool = False,
+    currency: str = "EUR",
 ) -> Activity:
     activity = Activity(
         place_id=place.id,
@@ -366,7 +367,7 @@ def _mk_activity(
         description=description,
         tags=tags,
         price_estimate=price,
-        currency="EUR",
+        currency=currency,
         duration_minutes=duration,
         effort=effort,
         indoor=indoor,
@@ -2189,6 +2190,12 @@ def seed_if_needed(db: Session, force: bool = False) -> dict:
         entity_type="system",
         detail={"users": len(users), "trips": 3},
     )
+
+    try:
+        from app.seed_india import seed_indian_demo
+        seed_indian_demo(db, force=force)
+    except Exception:
+        pass
 
     db.commit()
     return {
