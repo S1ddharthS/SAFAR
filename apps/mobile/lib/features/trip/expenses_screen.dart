@@ -395,18 +395,49 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen> {
               onRefresh: _refresh,
               child: ListView(
                 physics: const AlwaysScrollableScrollPhysics(),
-                padding: const EdgeInsets.fromLTRB(20, 8, 20, 110),
+                padding: const EdgeInsets.fromLTRB(18, 10, 18, 110),
                 children: [
-                  const Eyebrow('Money, shared fairly'),
-                  const SizedBox(height: 8),
-                  Text(
-                    formatMoney(total, currency),
-                    style: context.texts.displayMedium,
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    'Total shared across ${data.items.length} entries',
-                    style: context.texts.bodySmall,
+                  Container(
+                    padding: const EdgeInsets.all(18),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(24),
+                      gradient: LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: [
+                          palette.surface,
+                          palette.jadeSoft.withValues(alpha: 0.6),
+                        ],
+                      ),
+                      border: Border.all(color: palette.line, width: 0.9),
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Eyebrow('Shared Spend'),
+                              const SizedBox(height: 4),
+                              Text(
+                                formatMoney(total, currency),
+                                style: context.texts.displaySmall,
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                'Across ${data.items.length} ${data.items.length == 1 ? 'entry' : 'entries'}',
+                                style: context.texts.bodySmall,
+                              ),
+                            ],
+                          ),
+                        ),
+                        OutlinedButton.icon(
+                          onPressed: _busy ? null : () => _exportCsv(trip),
+                          icon: const Icon(Icons.download_outlined, size: 17),
+                          label: const Text('CSV'),
+                        ),
+                      ],
+                    ),
                   ),
                   const SizedBox(height: 16),
                   balances.when(

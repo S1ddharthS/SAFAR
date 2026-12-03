@@ -20,9 +20,9 @@ class EngineScreen extends ConsumerStatefulWidget {
 
 class _EngineScreenState extends ConsumerState<EngineScreen> {
   static const _modes = [
-    ('everyone_wins', 'Everyone wins', 'Protects the least-served traveller'),
-    ('your_turn', 'Your turn', 'Lifts members least represented'),
-    ('surprise_us', 'Surprise us', 'Familiar enough, still new'),
+    ('everyone_wins', 'Everyone Wins (Consensus)', 'Balances group preferences so no single traveller is left out'),
+    ('your_turn', 'Take Turns (Rotation)', 'Highlights options for members whose styles are least represented'),
+    ('surprise_us', 'Surprise Us (Discovery)', 'Finds fresh local gems that fit everyone without cliché traps'),
   ];
 
   String _mode = 'everyone_wins';
@@ -188,7 +188,6 @@ class _EngineScreenState extends ConsumerState<EngineScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final palette = context.safar;
     final providerBatch = ref.watch(engineProvider(widget.tripId));
     final batch = _batch ?? providerBatch.valueOrNull;
 
@@ -199,57 +198,40 @@ class _EngineScreenState extends ConsumerState<EngineScreen> {
           onPressed: () => context.pop(),
           icon: const Icon(Icons.arrow_back),
         ),
-        title: const Text('Group engine'),
+        title: const Text('Group Decisions'),
       ),
       body: SafeArea(
         child: ListView(
-          padding: const EdgeInsets.fromLTRB(20, 8, 20, 34),
+          padding: const EdgeInsets.fromLTRB(18, 10, 18, 34),
           children: [
-            const Eyebrow('Group experience engine'),
-            const SizedBox(height: 8),
             Text(
-              'One plan that\ndoes not flatten anyone.',
-              style: context.texts.displaySmall,
+              'Activities that fit everyone.',
+              style: context.texts.headlineLarge,
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: 4),
             Text(
-              'Every option is checked against hard constraints first, then ranked for fairness, '
-              'fit and variety. Scores are estimates, not promises.',
-              style: context.texts.bodySmall?.copyWith(height: 1.5),
+              'Checked against hard constraints first, then ranked for fairness and variety.',
+              style: context.texts.bodySmall?.copyWith(height: 1.45),
             ),
-            const SizedBox(height: 18),
-            for (final mode in _modes)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 9),
-                child: SafarCard(
-                  onTap: () => setState(() => _mode = mode.$1),
-                  padding: const EdgeInsets.all(14),
-                  color: _mode == mode.$1 ? palette.emberSoft : null,
-                  borderColor: _mode == mode.$1 ? palette.ember : null,
-                  child: Row(
-                    children: [
-                      Icon(
-                        _mode == mode.$1
-                            ? Icons.radio_button_checked
-                            : Icons.radio_button_unchecked,
-                        size: 18,
-                        color: _mode == mode.$1 ? palette.ember : palette.faint,
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(mode.$2, style: context.texts.titleSmall),
-                            Text(mode.$3, style: context.texts.bodySmall),
-                          ],
-                        ),
-                      ),
-                    ],
+            const SizedBox(height: 14),
+            SafarSegmentedBar<String>(
+              selected: _mode,
+              onSelected: (value) => setState(() => _mode = value),
+              items: [
+                for (final mode in _modes)
+                  SafarTabItem(
+                    value: mode.$1,
+                    label: mode.$2.split(' (').first,
                   ),
-                ),
-              ),
-            const SizedBox(height: 8),
+              ],
+            ),
+            const SizedBox(height: 10),
+            InfoBanner(
+              icon: Icons.tune_rounded,
+              tone: ChipTone.ember,
+              text: _modes.firstWhere((m) => m.$1 == _mode).$3,
+            ),
+            const SizedBox(height: 12),
             FilledButton.icon(
               onPressed: _busy ? null : _run,
               icon: _busy
@@ -259,7 +241,9 @@ class _EngineScreenState extends ConsumerState<EngineScreen> {
                       child: CircularProgressIndicator(strokeWidth: 2),
                     )
                   : const Icon(Icons.auto_awesome, size: 18),
-              label: Text(batch == null ? 'Find group options' : 'Refresh options'),
+              label: Text(
+                batch == null ? 'Find group options' : 'Refresh options',
+              ),
             ),
             const SizedBox(height: 14),
             if (batch != null) _MetaCard(batch: batch, mode: _mode),

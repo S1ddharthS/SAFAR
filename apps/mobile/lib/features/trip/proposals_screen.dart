@@ -205,6 +205,8 @@ class _ProposalsScreenState extends ConsumerState<ProposalsScreen> {
           value: proposals,
           onRetry: () => ref.invalidate(proposalsProvider(widget.tripId)),
           builder: (items) {
+            final openCount = items.where((p) => p.status == 'open').length;
+            final decidedCount = items.where((p) => p.decided).length;
             final filtered = switch (_filter) {
               'open' => items.where((p) => p.status == 'open').toList(),
               'decided' => items.where((p) => p.decided).toList(),
@@ -214,41 +216,32 @@ class _ProposalsScreenState extends ConsumerState<ProposalsScreen> {
               onRefresh: _refresh,
               child: ListView(
                 physics: const AlwaysScrollableScrollPhysics(),
-                padding: const EdgeInsets.fromLTRB(20, 8, 20, 30),
+                padding: const EdgeInsets.fromLTRB(18, 10, 18, 30),
                 children: [
-                  const Eyebrow('Proposals'),
-                  const SizedBox(height: 8),
                   Text(
-                    'The group decides.\nThe plan waits.',
-                    style: context.texts.displaySmall,
+                    'Proposals & Voting',
+                    style: context.texts.headlineLarge,
                   ),
-                  const SizedBox(height: 8),
+                  const SizedBox(height: 4),
                   Text(
-                    'A confirmed item only changes after a proposal is approved. '
-                    'Votes and comments stay inside this trip.',
+                    'Confirmed items only change after the group approves a proposal.',
                     style: context.texts.bodySmall,
                   ),
-                  const SizedBox(height: 16),
-                  SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: Row(
-                      children: [
-                        for (final option in const [
-                          ('open', 'Open'),
-                          ('decided', 'Decided'),
-                          ('all', 'All'),
-                        ])
-                          Padding(
-                            padding: const EdgeInsets.only(right: 8),
-                            child: ChoiceChip(
-                              label: Text(option.$2),
-                              selected: _filter == option.$1,
-                              onSelected: (_) =>
-                                  setState(() => _filter = option.$1),
-                            ),
-                          ),
-                      ],
-                    ),
+                  const SizedBox(height: 14),
+                  SafarSegmentedBar<String>(
+                    selected: _filter,
+                    onSelected: (value) => setState(() => _filter = value),
+                    items: [
+                      SafarTabItem(value: 'open', label: 'Open ($openCount)'),
+                      SafarTabItem(
+                        value: 'decided',
+                        label: 'Decided ($decidedCount)',
+                      ),
+                      SafarTabItem(
+                        value: 'all',
+                        label: 'All (${items.length})',
+                      ),
+                    ],
                   ),
                   const SizedBox(height: 16),
                   if (filtered.isEmpty)
@@ -257,13 +250,13 @@ class _ProposalsScreenState extends ConsumerState<ProposalsScreen> {
                           ? 'No open proposals'
                           : 'No proposals here',
                       message: _filter == 'open'
-                          ? 'Send an option from the engine to start a vote.'
-                          : 'Proposals appear here after the group votes.',
+                          ? 'Propose an activity from Group Decisions to start a vote.'
+                          : 'Proposals appear here once voted or decided.',
                       icon: Icons.how_to_vote_outlined,
                       action: FilledButton(
                         onPressed: () =>
                             context.push('/trips/${widget.tripId}/engine'),
-                        child: const Text('Open the engine'),
+                        child: const Text('Open Group Decisions'),
                       ),
                     )
                   else
@@ -372,7 +365,13 @@ class _ProposalCardState extends ConsumerState<_ProposalCard> {
           Row(
             children: [
               StatusChip(
-                proposal.kind,
+                switch (proposal.kind) {
+                  'add_item' => 'Add activity',
+                  'replace_item' => 'Swap plan',
+                  'remove_item' => 'Remove item',
+                  'update_item' => 'Edit plan',
+                  _ => proposal.kind,
+                },
                 tone: proposal.kind == 'replace_item'
                     ? ChipTone.ember
                     : ChipTone.neutral,
@@ -493,6 +492,13 @@ class _ProposalCardState extends ConsumerState<_ProposalCard> {
                   child: OutlinedButton(
                     onPressed: busy ? null : () => onVote('yes'),
                     style: OutlinedButton.styleFrom(
+                      backgroundColor:
+                          proposal.myVote == 'yes' ? palette.jadeSoft : null,
+                      side: BorderSide(
+                        color: proposal.myVote == 'yes'
+                            ? palette.jade
+                            : palette.line,
+                      ),
                       foregroundColor: palette.jade,
                     ),
                     child: const Text('Yes'),
@@ -503,6 +509,14 @@ class _ProposalCardState extends ConsumerState<_ProposalCard> {
                   child: OutlinedButton(
                     onPressed: busy ? null : () => onVote('no'),
                     style: OutlinedButton.styleFrom(
+                      backgroundColor: proposal.myVote == 'no'
+                          ? palette.rose.withValues(alpha: 0.12)
+                          : null,
+                      side: BorderSide(
+                        color: proposal.myVote == 'no'
+                            ? palette.rose
+                            : palette.line,
+                      ),
                       foregroundColor: palette.rose,
                     ),
                     child: const Text('No'),
@@ -512,6 +526,15 @@ class _ProposalCardState extends ConsumerState<_ProposalCard> {
                 Expanded(
                   child: OutlinedButton(
                     onPressed: busy ? null : () => onVote('abstain'),
+                    style: OutlinedButton.styleFrom(
+                      backgroundColor:
+                          proposal.myVote == 'abstain' ? palette.raised : null,
+                      side: BorderSide(
+                        color: proposal.myVote == 'abstain'
+                            ? palette.ink
+                            : palette.line,
+                      ),
+                    ),
                     child: const Text('Abstain'),
                   ),
                 ),

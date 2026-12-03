@@ -17,6 +17,7 @@ class DiscoverScreen extends ConsumerStatefulWidget {
 class _DiscoverScreenState extends ConsumerState<DiscoverScreen> {
   final _search = TextEditingController();
   String _query = '';
+  String _tag = 'all';
 
   @override
   void dispose() {
@@ -44,22 +45,22 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> {
           onRefresh: _refresh,
           child: ListView(
             physics: const AlwaysScrollableScrollPhysics(),
-            padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
+            padding: const EdgeInsets.fromLTRB(18, 12, 18, 28),
             children: [
-              const Eyebrow('Discover'),
-              const SizedBox(height: 8),
-              Text('Places worth\nthe detour.', style: context.texts.displayMedium),
-              const SizedBox(height: 8),
+              const Eyebrow('Explore'),
+              const SizedBox(height: 4),
+              Text('Places worth visiting', style: context.texts.displaySmall),
+              const SizedBox(height: 4),
               Text(
-                'Destination intelligence with its source attached. Estimates stay labelled.',
+                'Destination guides with verified sources and transparent estimates.',
                 style: context.texts.bodySmall,
               ),
-              const SizedBox(height: 18),
+              const SizedBox(height: 14),
               TextField(
                 controller: _search,
                 onChanged: (value) => setState(() => _query = value.trim()),
                 decoration: InputDecoration(
-                  hintText: 'Search destinations, countries or moods',
+                  hintText: 'Search destinations, states or vibes',
                   prefixIcon: const Icon(Icons.search, size: 20),
                   suffixIcon: _query.isEmpty
                       ? null
@@ -73,61 +74,83 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> {
                         ),
                 ),
               ),
-              const SizedBox(height: 20),
+              const SizedBox(height: 14),
               AsyncView(
                 value: destinations,
                 onRetry: () => ref.invalidate(destinationsProvider),
                 builder: (items) {
+                  final availableTags = <String>{
+                    for (final item in items) ...item.tags,
+                  }.take(6).toList();
                   final needle = _query.toLowerCase();
-                  final filtered = needle.isEmpty
-                      ? items
-                      : items
-                            .where(
-                              (destination) =>
-                                  destination.name.toLowerCase().contains(needle) ||
-                                  destination.country.toLowerCase().contains(needle) ||
-                                  destination.description.toLowerCase().contains(needle) ||
-                                  destination.tags.any(
-                                    (tag) => tag.toLowerCase().contains(needle),
-                                  ),
-                            )
-                            .toList();
-                  if (filtered.isEmpty) {
-                    return SafarEmpty(
-                      title: 'No destinations match',
-                      message: 'Try a country, a city or a mood such as “coast”.',
-                      icon: Icons.travel_explore_outlined,
-                      action: _query.isEmpty
-                          ? null
-                          : TextButton(
-                              onPressed: () {
-                                _search.clear();
-                                setState(() => _query = '');
-                              },
-                              child: const Text('Clear search'),
-                            ),
-                    );
-                  }
+                  final filtered = items.where((destination) {
+                    final matchesTag = _tag == 'all' ||
+                        destination.tags.contains(_tag);
+                    final matchesSearch = needle.isEmpty ||
+                        destination.name.toLowerCase().contains(needle) ||
+                        destination.country.toLowerCase().contains(needle) ||
+                        destination.description.toLowerCase().contains(needle) ||
+                        destination.tags.any(
+                          (tag) => tag.toLowerCase().contains(needle),
+                        );
+                    return matchesTag && matchesSearch;
+                  }).toList();
                   return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      for (final destination in filtered)
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 14),
-                          child: _DestinationCard(destination: destination),
+                      if (availableTags.isNotEmpty) ...[
+                        SafarSegmentedBar<String>(
+                          selected: _tag,
+                          onSelected: (value) => setState(() => _tag = value),
+                          items: [
+                            const SafarTabItem(value: 'all', label: 'All'),
+                            for (final tag in availableTags)
+                              SafarTabItem(
+                                value: tag,
+                                label: StatusChip.titleCaseLabel(tag),
+                              ),
+                          ],
                         ),
-                      if (_query.isEmpty)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 4),
-                          child: Text(
-                            'Catalog entries show their verification age. Community '
-                            'reports are attributed and never presented as verified fact.',
-                            style: TextStyle(
-                              fontSize: 11,
-                              height: 1.5,
-                              color: palette.faint,
+                        const SizedBox(height: 14),
+                      ],
+                      if (filtered.isEmpty)
+                        SafarEmpty(
+                          title: 'No destinations match',
+                          message: 'Try clearing the filter or searching another city or vibe.',
+                          icon: Icons.travel_explore_outlined,
+                          action: (_query.isEmpty && _tag == 'all')
+                              ? null
+                              : TextButton(
+                                  onPressed: () {
+                                    _search.clear();
+                                    setState(() {
+                                      _query = '';
+                                      _tag = 'all';
+                                    });
+                                  },
+                                  child: const Text('Reset filters'),
+                                ),
+                        )
+                      else ...[
+                        for (final destination in filtered)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 14),
+                            child: _DestinationCard(destination: destination),
+                          ),
+                        if (_query.isEmpty)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 4),
+                            child: Text(
+                              'Catalog entries show their verification age. Community '
+                              'reports stay attributed.',
+                              style: TextStyle(
+                                fontSize: 11,
+                                height: 1.5,
+                                color: palette.faint,
+                              ),
                             ),
                           ),
-                        ),
+                      ],
                     ],
                   );
                 },

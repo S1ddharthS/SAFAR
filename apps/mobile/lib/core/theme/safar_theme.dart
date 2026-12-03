@@ -35,33 +35,33 @@ class SafarPalette extends ThemeExtension<SafarPalette> {
   final Color shadow;
 
   static const light = SafarPalette(
-    paper: Color(0xFFF6F1E7),
-    surface: Color(0xFFFFFDF8),
-    raised: Color(0xFFFAF6EE),
-    ink: Color(0xFF1A1812),
-    muted: Color(0xFF5C564A),
-    faint: Color(0xFF736B5C),
-    line: Color(0xFFE3DAC9),
-    ember: Color(0xFFB04A08),
-    emberSoft: Color(0xFFF7E8D0),
-    jade: Color(0xFF0A6E66),
-    jadeSoft: Color(0xFFD4EDE7),
-    rose: Color(0xFFB01A1A),
-    shadow: Color(0xFF483A22),
+    paper: Color(0xFFF5F2EA),
+    surface: Color(0xFFFFFFFF),
+    raised: Color(0xFFEEEAE0),
+    ink: Color(0xFF171612),
+    muted: Color(0xFF5A5448),
+    faint: Color(0xFF766E5F),
+    line: Color(0xFFE5DFD2),
+    ember: Color(0xFFC24D0A),
+    emberSoft: Color(0xFFFDF0E4),
+    jade: Color(0xFF0B7A6F),
+    jadeSoft: Color(0xFFE2F4F0),
+    rose: Color(0xFFB91C1C),
+    shadow: Color(0xFF2E2414),
   );
 
   static const dark = SafarPalette(
-    paper: Color(0xFF12110E),
-    surface: Color(0xFF1B1915),
-    raised: Color(0xFF24211B),
-    ink: Color(0xFFF5EFE3),
-    muted: Color(0xFFB0A89A),
-    faint: Color(0xFF948C7E),
-    line: Color(0xFF3A352C),
-    ember: Color(0xFFF0A34A),
-    emberSoft: Color(0xFF402D18),
-    jade: Color(0xFF5EEAD4),
-    jadeSoft: Color(0xFF12342F),
+    paper: Color(0xFF0E0D0B),
+    surface: Color(0xFF191814),
+    raised: Color(0xFF23211C),
+    ink: Color(0xFFF6F1E7),
+    muted: Color(0xFFB3ABA0),
+    faint: Color(0xFF938B7E),
+    line: Color(0xFF312D25),
+    ember: Color(0xFFF3A74E),
+    emberSoft: Color(0xFF392714),
+    jade: Color(0xFF4FDAC5),
+    jadeSoft: Color(0xFF11302B),
     rose: Color(0xFFF87171),
     shadow: Color(0xFF000000),
   );
@@ -172,6 +172,9 @@ class SafarTheme {
 
     final text = _textTheme(palette);
     final stadium = const StadiumBorder();
+    final buttonRadius = RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(14),
+    );
 
     return ThemeData(
       useMaterial3: true,
@@ -192,9 +195,9 @@ class SafarTheme {
         centerTitle: false,
         titleTextStyle: TextStyle(
           fontFamily: _serif,
-          fontSize: 21,
-          fontWeight: FontWeight.w500,
-          letterSpacing: -0.4,
+          fontSize: 20,
+          fontWeight: FontWeight.w600,
+          letterSpacing: -0.35,
           color: palette.ink,
         ),
         iconTheme: IconThemeData(color: palette.ink, size: 22),
@@ -205,9 +208,9 @@ class SafarTheme {
           foregroundColor: palette.surface,
           disabledBackgroundColor: palette.line,
           disabledForegroundColor: palette.faint,
-          minimumSize: const Size(44, 48),
-          padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 13),
-          shape: stadium,
+          minimumSize: const Size(44, 46),
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+          shape: buttonRadius,
           textStyle: const TextStyle(
             fontSize: 14,
             fontWeight: FontWeight.w600,
@@ -219,9 +222,9 @@ class SafarTheme {
         style: OutlinedButton.styleFrom(
           foregroundColor: palette.ink,
           side: BorderSide(color: palette.line),
-          minimumSize: const Size(44, 48),
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 13),
-          shape: stadium,
+          minimumSize: const Size(44, 46),
+          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+          shape: buttonRadius,
           textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
         ),
       ),
@@ -293,7 +296,7 @@ class SafarTheme {
         space: 1,
       ),
       navigationBarTheme: NavigationBarThemeData(
-        height: 68,
+        height: 64,
         backgroundColor: palette.surface,
         surfaceTintColor: Colors.transparent,
         indicatorColor: palette.emberSoft,
@@ -301,9 +304,9 @@ class SafarTheme {
         labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
         iconTheme: WidgetStateProperty.resolveWith(
           (states) => IconThemeData(
-            size: 22,
+            size: 21,
             color: states.contains(WidgetState.selected)
-                ? palette.ink
+                ? palette.ember
                 : palette.muted,
           ),
         ),
@@ -311,7 +314,7 @@ class SafarTheme {
           (states) => TextStyle(
             fontSize: 11,
             fontWeight: states.contains(WidgetState.selected)
-                ? FontWeight.w600
+                ? FontWeight.w700
                 : FontWeight.w500,
             color: states.contains(WidgetState.selected)
                 ? palette.ink
@@ -380,13 +383,13 @@ class SafarTheme {
         );
 
     return TextTheme(
-      displayLarge: serif(44, 50, FontWeight.w500),
-      displayMedium: serif(36, 42, FontWeight.w500),
-      displaySmall: serif(30, 36, FontWeight.w500),
-      headlineLarge: serif(27, 33, FontWeight.w500),
-      headlineMedium: serif(23, 29, FontWeight.w500),
-      headlineSmall: serif(20, 26, FontWeight.w500),
-      titleLarge: serif(18, 24, FontWeight.w600),
+      displayLarge: serif(38, 44, FontWeight.w500),
+      displayMedium: serif(30, 36, FontWeight.w500),
+      displaySmall: serif(25, 31, FontWeight.w500),
+      headlineLarge: serif(23, 29, FontWeight.w600),
+      headlineMedium: serif(20, 26, FontWeight.w600),
+      headlineSmall: serif(18, 24, FontWeight.w600),
+      titleLarge: serif(17, 22, FontWeight.w600),
       titleMedium: TextStyle(
         fontSize: 15.5,
         height: 22 / 15.5,

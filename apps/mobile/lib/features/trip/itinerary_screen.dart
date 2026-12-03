@@ -483,63 +483,142 @@ class _ItineraryScreenState extends ConsumerState<ItineraryScreen> {
               onRefresh: _refresh,
               child: ListView(
                 physics: const AlwaysScrollableScrollPhysics(),
-                padding: const EdgeInsets.fromLTRB(20, 8, 20, 110),
+                padding: const EdgeInsets.fromLTRB(18, 10, 18, 110),
                 children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const Eyebrow('Timeline'),
-                            const SizedBox(height: 6),
-                            Text(
-                              '${data.totals.items} items · v${data.confirmedVersion}',
-                              style: context.texts.headlineSmall,
-                            ),
-                          ],
+                  SafarCard(
+                    padding: const EdgeInsets.all(14),
+                    color: palette.surface,
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 38,
+                          height: 38,
+                          decoration: BoxDecoration(
+                            color: palette.emberSoft,
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Icon(
+                            Icons.calendar_month_outlined,
+                            size: 19,
+                            color: palette.ember,
+                          ),
                         ),
-                      ),
-                      StatusChip(
-                        data.myRole,
-                        tone: data.myRole == 'owner'
-                            ? ChipTone.ember
-                            : ChipTone.neutral,
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    '${formatMoney(data.totals.cost, data.totals.currency)} planned · '
-                    '${formatMoney(data.totals.perPerson, data.totals.currency)} per person',
-                    style: context.texts.bodySmall,
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                '${data.totals.items} items · v${data.confirmedVersion}',
+                                style: context.texts.titleSmall,
+                              ),
+                              Text(
+                                '${formatMoney(data.totals.cost, data.totals.currency)} planned · '
+                                '${formatMoney(data.totals.perPerson, data.totals.currency)} / person',
+                                style: context.texts.bodySmall,
+                              ),
+                            ],
+                          ),
+                        ),
+                        StatusChip(
+                          data.myRole,
+                          tone: data.myRole == 'owner'
+                              ? ChipTone.ember
+                              : ChipTone.neutral,
+                        ),
+                      ],
+                    ),
                   ),
                   if (data.openProposals > 0) ...[
                     const SizedBox(height: 12),
                     InfoBanner(
                       text:
                           '${data.openProposals} group ${data.openProposals == 1 ? 'proposal is' : 'proposals are'} waiting for votes. '
-                          'The confirmed plan does not change until approval.',
+                          'Confirmed items only change after approval.',
                       icon: Icons.how_to_vote_outlined,
                       tone: ChipTone.ember,
                     ),
                   ],
-                  const SizedBox(height: 16),
+                  const SizedBox(height: 14),
                   SingleChildScrollView(
                     scrollDirection: Axis.horizontal,
                     child: Row(
                       children: [
-                        for (var i = 0; i < days.length; i++)
-                          Padding(
-                            padding: const EdgeInsets.only(right: 8),
-                            child: ChoiceChip(
-                              label: Text(
-                                'Day ${i + 1} · ${formatDateShort(days[i])}',
-                              ),
-                              selected: days[i] == selected,
-                              onSelected: (_) => setState(() => _day = days[i]),
-                            ),
+                        for (var i = 0; i < days.length; i++) ...[
+                          if (i > 0) const SizedBox(width: 8),
+                          Builder(
+                            builder: (context) {
+                              final active = days[i] == selected;
+                              final count = data.forDay(days[i]).length;
+                              return InkWell(
+                                borderRadius: BorderRadius.circular(14),
+                                onTap: () => setState(() => _day = days[i]),
+                                child: AnimatedContainer(
+                                  duration: const Duration(milliseconds: 180),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 13,
+                                    vertical: 9,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color:
+                                        active ? palette.ink : palette.surface,
+                                    borderRadius: BorderRadius.circular(14),
+                                    border: Border.all(
+                                      color:
+                                          active ? palette.ink : palette.line,
+                                      width: 0.9,
+                                    ),
+                                  ),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        'Day ${i + 1}',
+                                        style: TextStyle(
+                                          fontSize: 10.5,
+                                          fontWeight: FontWeight.w700,
+                                          color: active
+                                              ? palette.ember
+                                              : palette.muted,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 2),
+                                      Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Text(
+                                            formatDateShort(days[i]),
+                                            style: TextStyle(
+                                              fontSize: 12.5,
+                                              fontWeight: FontWeight.w600,
+                                              color: active
+                                                  ? palette.surface
+                                                  : palette.ink,
+                                            ),
+                                          ),
+                                          if (count > 0) ...[
+                                            const SizedBox(width: 5),
+                                            Container(
+                                              width: 6,
+                                              height: 6,
+                                              decoration: BoxDecoration(
+                                                color: active
+                                                    ? palette.jade
+                                                    : palette.ember,
+                                                shape: BoxShape.circle,
+                                              ),
+                                            ),
+                                          ],
+                                        ],
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              );
+                            },
                           ),
+                        ],
                       ],
                     ),
                   ),

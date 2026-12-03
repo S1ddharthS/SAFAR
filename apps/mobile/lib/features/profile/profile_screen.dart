@@ -72,106 +72,142 @@ class ProfileScreen extends ConsumerWidget {
             onRetry: () => ref.invalidate(meProvider),
             builder: (data) => ListView(
               physics: const AlwaysScrollableScrollPhysics(),
-              padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
+              padding: const EdgeInsets.fromLTRB(18, 8, 18, 32),
               children: [
-                Row(
-                  children: [
-                    SafarAvatar(
-                      name: data.user.displayName,
-                      size: 66,
-                      imageUrl: data.user.avatarUrl,
-                      highlight: true,
-                    ),
-                    const SizedBox(width: 16),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+                SafarCard(
+                  padding: const EdgeInsets.all(18),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
                         children: [
-                          Text(
-                            data.user.displayName,
-                            style: context.texts.headlineSmall,
+                          SafarAvatar(
+                            name: data.user.displayName,
+                            size: 62,
+                            imageUrl: data.user.avatarUrl,
+                            highlight: true,
                           ),
-                          const SizedBox(height: 2),
-                          Text(data.user.email, style: context.texts.bodySmall),
-                          const SizedBox(height: 8),
-                          Wrap(
-                            spacing: 6,
-                            children: [
-                              if (data.user.isAdmin)
-                                const StatusChip('Admin', tone: ChipTone.ember),
-                              if (data.user.quietMode)
-                                const StatusChip(
-                                  'Quiet mode',
-                                  tone: ChipTone.neutral,
+                          const SizedBox(width: 14),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  data.user.displayName,
+                                  style: context.texts.headlineSmall,
                                 ),
-                              StatusChip(
-                                data.profile.publicProfile
-                                    ? 'Public profile'
-                                    : 'Private profile',
-                                tone: data.profile.publicProfile
-                                    ? ChipTone.ember
-                                    : ChipTone.jade,
-                              ),
-                            ],
+                                const SizedBox(height: 2),
+                                Text(
+                                  data.user.email,
+                                  style: context.texts.bodySmall,
+                                ),
+                                const SizedBox(height: 8),
+                                Wrap(
+                                  spacing: 6,
+                                  runSpacing: 4,
+                                  children: [
+                                    if (data.user.isAdmin)
+                                      const StatusChip(
+                                        'Admin',
+                                        tone: ChipTone.ember,
+                                      ),
+                                    if (data.user.quietMode)
+                                      const StatusChip(
+                                        'Quiet mode',
+                                        tone: ChipTone.neutral,
+                                      ),
+                                    StatusChip(
+                                      data.profile.publicProfile
+                                          ? 'Public profile'
+                                          : 'Private profile',
+                                      tone: data.profile.publicProfile
+                                          ? ChipTone.ember
+                                          : ChipTone.jade,
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ),
                           ),
                         ],
                       ),
-                    ),
-                  ],
-                ),
-                if (data.profile.headline != null ||
-                    data.profile.homeCity != null) ...[
-                  const SizedBox(height: 16),
-                  SafarCard(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
+                      if (data.profile.headline != null ||
+                          data.profile.homeCity != null) ...[
+                        const Divider(height: 22),
                         if (data.profile.headline != null)
                           Text(
                             data.profile.headline!,
-                            style: context.texts.titleMedium,
+                            style: context.texts.titleSmall,
                           ),
                         if (data.profile.homeCity != null) ...[
-                          const SizedBox(height: 4),
+                          const SizedBox(height: 2),
                           Text(
                             data.profile.homeCity!,
                             style: context.texts.bodySmall,
                           ),
                         ],
                       ],
-                    ),
+                    ],
                   ),
-                ],
+                ),
                 const SizedBox(height: 20),
                 const SectionHeader(
-                  eyebrow: 'Your signals',
-                  title: 'Journey DNA',
+                  eyebrow: 'Travel Profile',
+                  title: 'Travel Preferences (Journey DNA)',
                 ),
                 _DnaSummary(dna: data.dna),
                 const SizedBox(height: 20),
                 const SectionHeader(
                   eyebrow: 'Account',
-                  title: 'How SAFAR works for you',
+                  title: 'Controls & Privacy',
                 ),
-                SafarActionTile(
-                  icon: Icons.fingerprint,
-                  label: 'Journey DNA',
-                  caption: 'Edit your travel signals',
-                  onTap: () => context.push('/journey-dna'),
-                ),
-                const SizedBox(height: 8),
-                SafarActionTile(
-                  icon: Icons.tune,
-                  label: 'Settings and privacy',
-                  caption: 'Consents, visibility, theme',
-                  onTap: () => context.push('/settings'),
-                ),
-                const SizedBox(height: 8),
-                SafarActionTile(
-                  icon: Icons.notifications_none_rounded,
-                  label: 'Notifications',
-                  caption: 'Votes, approvals and updates',
-                  onTap: () => context.push('/notifications'),
+                SafarCard(
+                  padding: EdgeInsets.zero,
+                  child: Column(
+                    children: [
+                      ListTile(
+                        leading: const Icon(Icons.fingerprint),
+                        title: Text(
+                          'Travel Preferences',
+                          style: context.texts.titleSmall,
+                        ),
+                        subtitle: Text(
+                          'Edit pace, food & cultural interests (Journey DNA)',
+                          style: context.texts.bodySmall,
+                        ),
+                        trailing: const Icon(Icons.chevron_right, size: 18),
+                        onTap: () => context.push('/journey-dna'),
+                      ),
+                      const Divider(height: 1),
+                      ListTile(
+                        leading: const Icon(Icons.tune),
+                        title: Text(
+                          'Settings and privacy',
+                          style: context.texts.titleSmall,
+                        ),
+                        subtitle: Text(
+                          'Consents, visibility, theme & JSON export',
+                          style: context.texts.bodySmall,
+                        ),
+                        trailing: const Icon(Icons.chevron_right, size: 18),
+                        onTap: () => context.push('/settings'),
+                      ),
+                      const Divider(height: 1),
+                      ListTile(
+                        leading: const Icon(Icons.notifications_none_rounded),
+                        title: Text(
+                          'Notifications',
+                          style: context.texts.titleSmall,
+                        ),
+                        subtitle: Text(
+                          'Votes, approvals & group activity',
+                          style: context.texts.bodySmall,
+                        ),
+                        trailing: const Icon(Icons.chevron_right, size: 18),
+                        onTap: () => context.push('/notifications'),
+                      ),
+                    ],
+                  ),
                 ),
                 const SizedBox(height: 20),
                 SafarCard(
@@ -254,7 +290,7 @@ class _DnaSummary extends StatelessWidget {
           Row(
             children: [
               const Expanded(
-                child: Eyebrow('Top signals · editable'),
+                child: Eyebrow('Top travel styles · tap to adjust'),
               ),
               Icon(Icons.arrow_outward, size: 15, color: palette.faint),
             ],

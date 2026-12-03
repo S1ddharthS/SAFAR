@@ -57,12 +57,12 @@ class SafarCard extends StatelessWidget {
       decoration: BoxDecoration(
         color: color ?? palette.surface,
         borderRadius: BorderRadius.circular(radius),
-        border: Border.all(color: borderColor ?? palette.line),
+        border: Border.all(color: borderColor ?? palette.line, width: 0.85),
         boxShadow: [
           BoxShadow(
-            color: palette.shadow.withValues(alpha: 0.05),
-            blurRadius: 22,
-            offset: const Offset(0, 10),
+            color: palette.shadow.withValues(alpha: 0.04),
+            blurRadius: 16,
+            offset: const Offset(0, 6),
           ),
         ],
       ),
@@ -97,7 +97,7 @@ class SectionHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.only(bottom: 10),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [
@@ -107,7 +107,7 @@ class SectionHeader extends StatelessWidget {
               children: [
                 if (eyebrow != null) ...[
                   Eyebrow(eyebrow!),
-                  const SizedBox(height: 5),
+                  const SizedBox(height: 3),
                 ],
                 Text(title, style: context.texts.headlineSmall),
               ],
@@ -116,6 +116,10 @@ class SectionHeader extends StatelessWidget {
           if (action != null)
             TextButton(
               onPressed: onAction,
+              style: TextButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+              ),
               child: Text(action!, style: const TextStyle(fontSize: 13)),
             ),
         ],
@@ -753,7 +757,7 @@ class SafarActionTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = context.safar;
     return SafarCard(
-      padding: const EdgeInsets.all(13),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
       radius: 18,
       onTap: onTap,
       child: Row(
@@ -767,12 +771,18 @@ class SafarActionTile extends StatelessWidget {
             ),
             child: Icon(icon, size: 19, color: palette.ember),
           ),
-          const SizedBox(width: 11),
+          const SizedBox(width: 10),
           Expanded(
             child: Column(
+              mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(label, style: context.texts.titleSmall),
+                Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: context.texts.titleSmall,
+                ),
                 if (caption != null)
                   Text(
                     caption!,
@@ -813,6 +823,89 @@ class SourceLabel extends StatelessWidget {
         letterSpacing: 1.1,
         fontWeight: FontWeight.w600,
         color: context.safar.faint,
+      ),
+    );
+  }
+}
+
+class SafarTabItem<T> {
+  const SafarTabItem({required this.value, required this.label, this.icon});
+
+  final T value;
+  final String label;
+  final IconData? icon;
+}
+
+class SafarSegmentedBar<T> extends StatelessWidget {
+  const SafarSegmentedBar({
+    super.key,
+    required this.items,
+    required this.selected,
+    required this.onSelected,
+  });
+
+  final List<SafarTabItem<T>> items;
+  final T selected;
+  final ValueChanged<T> onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.safar;
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Row(
+        children: [
+          for (var i = 0; i < items.length; i++) ...[
+            if (i > 0) const SizedBox(width: 8),
+            Builder(
+              builder: (context) {
+                final item = items[i];
+                final active = item.value == selected;
+                return InkWell(
+                  onTap: () => onSelected(item.value),
+                  borderRadius: BorderRadius.circular(14),
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 180),
+                    curve: Curves.easeOutCubic,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 10,
+                    ),
+                    decoration: BoxDecoration(
+                      color: active ? palette.ink : palette.surface,
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(
+                        color: active ? palette.ink : palette.line,
+                        width: 0.9,
+                      ),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (item.icon != null) ...[
+                          Icon(
+                            item.icon,
+                            size: 16,
+                            color: active ? palette.surface : palette.muted,
+                          ),
+                          const SizedBox(width: 6),
+                        ],
+                        Text(
+                          item.label,
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: active ? FontWeight.w700 : FontWeight.w600,
+                            color: active ? palette.surface : palette.ink,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+          ],
+        ],
       ),
     );
   }

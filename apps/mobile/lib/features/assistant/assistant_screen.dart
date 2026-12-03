@@ -225,8 +225,8 @@ class _IntroCard extends StatelessWidget {
     final suggestions = tripName == null
         ? const [
             'What can SAFAR help me with?',
-            'How does the Group Experience Engine work?',
-            'How is my Journey DNA used?',
+            'How does Group Decisions work?',
+            'How are my Travel Preferences used?',
           ]
         : [
             'What should we do tomorrow in $tripName?',
@@ -237,27 +237,45 @@ class _IntroCard extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Eyebrow('Travel assistant'),
-        const SizedBox(height: 8),
-        Text(
-          tripName == null
-              ? 'Answers with receipts.'
-              : 'Ask about $tripName.',
-          style: context.texts.headlineLarge,
-        ),
-        const SizedBox(height: 8),
-        Text(
-          'SAFAR answers from your trips, the catalog and approved group decisions. '
-          'It labels sources, estimates and limits, and never invents travel facts.',
-          style: context.texts.bodySmall?.copyWith(height: 1.5),
-        ),
-        const SizedBox(height: 16),
-        const InfoBanner(
-          icon: Icons.verified_outlined,
-          tone: ChipTone.jade,
-          text:
-              'Answers are grounded in SAFAR records. Estimates and community reports remain '
-              'labelled and are never presented as verified facts.',
+        SafarCard(
+          color: context.safar.surface,
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(
+                  color: context.safar.emberSoft,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Icon(
+                  Icons.auto_awesome,
+                  size: 20,
+                  color: context.safar.ember,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      tripName == null
+                          ? 'Answers with real trip context'
+                          : 'Ask about $tripName',
+                      style: context.texts.titleMedium,
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'Grounded in your trip schedule, catalog, and group votes. Estimates stay clearly labelled.',
+                      style: context.texts.bodySmall?.copyWith(height: 1.45),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
         ),
         const SizedBox(height: 18),
         const Eyebrow('Try asking'),

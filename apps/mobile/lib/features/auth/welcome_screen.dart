@@ -143,27 +143,27 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen> {
   static const _pages = [
     _WelcomePage(
       icon: Icons.route_outlined,
-      eyebrow: 'A shared plan, not a compromise',
+      eyebrow: 'Shared planning made fair',
       title: 'Travel that fits\neveryone in the group',
       body:
-          'SAFAR negotiates the itinerary with your group. Preferences stay private; '
-          'the plan explains itself and never changes without approval.',
+          'SAFAR helps groups agree on a balanced plan — or plan peacefully solo. '
+          'Preferences stay private and plans only update when approved.',
     ),
     _WelcomePage(
       icon: Icons.auto_awesome_outlined,
-      eyebrow: 'Intelligence with receipts',
-      title: 'Guidance that shows\nwhere it came from',
+      eyebrow: 'Transparent guidance',
+      title: 'Ideas with sources,\nnever guesswork',
       body:
-          'Recommendations, crowd estimates and Dream Import results come with their '
-          'source, confidence and limits. Nothing is invented or presented as fact.',
+          'Group recommendations, live local crowd checks and Smart Note Import (OCR) '
+          'show where suggestions come from and what is an estimate.',
     ),
     _WelcomePage(
       icon: Icons.lock_outline,
-      eyebrow: 'Yours, kept quietly',
-      title: 'Memories for the group,\nprivacy for the person',
+      eyebrow: 'Private by default',
+      title: 'Memories for the trip,\nprivacy for you',
       body:
-          'Journey DNA is editable, budgets stay private, and your location is never '
-          'published. You decide what the group can see and what stays yours.',
+          'Your Travel Preferences stay editable anytime, budgets stay hidden from the '
+          'group, and you control every photo or location you share.',
     ),
   ];
 

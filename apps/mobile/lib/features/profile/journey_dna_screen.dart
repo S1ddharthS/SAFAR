@@ -16,7 +16,7 @@ class JourneyDnaScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final me = ref.watch(meProvider);
     return Scaffold(
-      appBar: AppBar(title: const Text('Journey DNA')),
+      appBar: AppBar(title: const Text('Travel Preferences')),
       body: SafeArea(
         top: false,
         child: AsyncView(
@@ -70,7 +70,7 @@ class _DnaEditorState extends ConsumerState<_DnaEditor> {
       setState(() => _dirty = false);
       widget.onSaved();
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Journey DNA updated.')),
+        const SnackBar(content: Text('Travel preferences updated.')),
       );
     } on ApiException catch (error) {
       if (!mounted) return;
@@ -101,9 +101,9 @@ class _DnaEditorState extends ConsumerState<_DnaEditor> {
     return ListView(
       padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
       children: [
-        const Eyebrow('Editable, never a label'),
+        const Eyebrow('Travel Preferences · Journey DNA'),
         const SizedBox(height: 8),
-        Text('Journey DNA', style: context.texts.headlineLarge),
+        Text('Your travel style and signals', style: context.texts.headlineLarge),
         const SizedBox(height: 8),
         Text(
           widget.dna.note ??
