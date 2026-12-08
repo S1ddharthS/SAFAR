@@ -173,3 +173,11 @@ class StopActionIn(BaseModel):
 class StopPatch(BaseModel):
     rating: int | None = Field(default=None, ge=1, le=5)
     note: str | None = Field(default=None, max_length=280)
+
+
+class InsertStopIn(BaseModel):
+    after_index: int = Field(ge=-1, le=60)
+    name: str = Field(min_length=1, max_length=200)
+    lat: float
+    lon: float
+    group: str = Field(default="worth", pattern="^(worth|food|practical)$")

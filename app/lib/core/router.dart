@@ -15,6 +15,7 @@ import '../features/planner/planner_screen.dart';
 import '../features/profile/profile_screen.dart';
 import '../features/safety/safety_screen.dart';
 import '../features/live/journey_screen.dart';
+import '../features/live/next_place_sheet.dart' show NextPlaceScreen;
 import '../features/trip/assistant_screen.dart';
 import '../features/trip/chat_screen.dart';
 import '../features/trip/checklist_screen.dart';
@@ -92,6 +93,12 @@ final routerProvider = Provider<GoRouter>((ref) {
       full('/trip/:id/safety', (s) => SafetyScreen(tripId: s.pathParameters['id']!)),
       full('/trip/:id/nearby', (s) => NearbyScreen(tripId: s.pathParameters['id']!)),
       full('/trip/:id/live', (s) => JourneyScreen(tripId: s.pathParameters['id']!)),
+      full('/trip/:id/next/:day/:from/:to', (s) => NextPlaceScreen(
+            tripId: s.pathParameters['id']!,
+            day: int.tryParse(s.pathParameters['day']!) ?? 1,
+            from: int.tryParse(s.pathParameters['from']!) ?? 0,
+            to: int.tryParse(s.pathParameters['to']!) ?? 1,
+          )),
       full('/album/:id', (s) => AlbumScreen(albumId: s.pathParameters['id']!)),
     ],
   );

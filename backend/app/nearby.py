@@ -41,30 +41,37 @@ _CACHE: dict[tuple, tuple[float, list[dict]]] = {}
 _TTL = 600
 _overpass_down_until = 0.0
 _MIRRORS = [
+    "https://overpass.openstreetmap.fr/api/interpreter",
     "https://overpass-api.de/api/interpreter",
     "https://overpass.kumi.systems/api/interpreter",
     "https://overpass.private.coffee/api/interpreter",
 ]
+_mirror_down_until: dict[str, float] = {}
 
 
 class NearbyUnavailable(RuntimeError):
     pass
 
 
-def _query(query: str) -> list[dict]:
-    """Public Overpass servers are often busy; try each mirror until one answers with JSON."""
+def _query(query: str, timeout: float = 6.0) -> list[dict]:
+    """Public Overpass servers are often busy; try each mirror until one answers with JSON.
+    A mirror that fails is skipped for 15 minutes."""
     global _overpass_down_until
-    if time.time() < _overpass_down_until:
+    now = time.time()
+    if now < _overpass_down_until:
         raise NearbyUnavailable("Overpass recently failed")
     for url in _MIRRORS:
+        if now < _mirror_down_until.get(url, 0):
+            continue
         try:
-            resp = httpx.post(url, data={"data": query}, headers={"User-Agent": settings.nominatim_user_agent}, timeout=6.0)
+            resp = httpx.post(url, data={"data": query}, headers={"User-Agent": settings.nominatim_user_agent}, timeout=timeout)
             if resp.status_code == 200 and resp.headers.get("content-type", "").startswith("application/json"):
                 return resp.json().get("elements", [])
             log.info("Overpass %s answered %s", url, resp.status_code)
         except (httpx.HTTPError, ValueError) as exc:
             log.info("Overpass %s unavailable: %s", url, exc)
-    _overpass_down_until = time.time() + 900  # don't wait on it again for 15 minutes
+        _mirror_down_until[url] = time.time() + 900
+    _overpass_down_until = time.time() + 120
     raise NearbyUnavailable("Nearby search is busy right now. Try again in a minute.")
 
 

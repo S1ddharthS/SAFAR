@@ -131,3 +131,66 @@ def test_live_trip_auto_ends_after_dates():
     assert trip_state.can_resume(t, date(2027, 1, 12)) and not trip_state.can_resume(t, date(2027, 1, 20))
     # A planned trip whose dates passed is over too.
     assert trip_state.is_over(Trip(status="planned", end_date=date(2027, 1, 12)), date(2027, 1, 13))
+
+
+def test_travel_modes_and_fares():
+    from app import routing
+
+    a, b = (29.954, 78.179), (29.9578, 78.1755)
+    short = {m["key"] for m in routing.travel_modes(a, b, 1.2, 4, "Har Ki Pauri")}
+    assert "walk" in short and "bus" not in short
+    far = {m["key"]: m for m in routing.travel_modes(a, b, 12, 20, "Rishikesh")}
+    assert "walk" not in far and far["bus"]["cost"] < far["auto"]["cost"] < far["cab"]["cost"]
+    assert far["cab"]["minutes"] > 20  # traffic factor on top of free-flow time
+    assert "travelmode=two-wheeler" in far["bike"]["maps_url"]
+    links = routing.ride_links(a, b, "Har Ki Pauri")
+    assert "dropoff[latitude]=29.9578" in links["uber"] and "drop_lat=29.9578" in links["ola"]
+
+
+def test_pick_stops_keeps_places_near_the_route():
+    from app import routing
+
+    line = [(29.90, 78.10), (29.92, 78.10), (29.94, 78.10), (29.96, 78.10)]  # ~6.7 km north
+    el = lambda i, lat, lon, **tags: {"type": "node", "id": i, "lat": lat, "lon": lon, "tags": tags}
+    elements = [
+        el(1, 29.93, 78.101, tourism="viewpoint", name="Ganga View"),
+        el(2, 29.93, 78.20, tourism="viewpoint", name="Far Away Point"),       # ~10 km off route
+        el(3, 29.9001, 78.1, amenity="cafe", name="Start Cafe"),              # at the start
+        el(4, 29.945, 78.1005, amenity="cafe", name="Chai Point"),
+        el(5, 29.935, 78.1002, amenity="fuel"),                               # unnamed fuel is fine
+        el(6, 29.925, 78.1002, amenity="cafe"),                               # unnamed cafe is not
+    ]
+    stops = routing.pick_stops(elements, line, 6.7, 0.6)
+    names = [s["name"] for s in stops]
+    assert names == sorted(names, key=lambda n: next(s["km_from_start"] for s in stops if s["name"] == n))
+    assert set(names) == {"Ganga View", "Fuel station", "Chai Point"}
+    assert {s["group"] for s in stops} == {"worth", "food", "practical"}
+
+
+def test_route_endpoint_and_insert_shifts_progress(client, make_user, monkeypatch):
+    from app import routing
+
+    monkeypatch.setattr(routing, "road", lambda a, b: {"km": 4.0, "car_min": 10, "line": [a, b], "source": "osrm"})
+    monkeypatch.setattr(routing, "on_the_way", lambda line, km, name="": [])
+    host = make_user("Host")
+    trip = _trip(client, host)
+    tid = trip["id"]
+    client.post(f"/trips/{tid}/start", headers=host["headers"])
+    r = client.get(f"/trips/{tid}/route", params={"day": 1, "from_index": 0, "to_index": 1}, headers=host["headers"])
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["distance_km"] == 4.0 and {m["key"] for m in body["modes"]} >= {"auto", "cab", "bus"}
+    assert body["rides"]["uber"].startswith("https://m.uber.com/")
+
+    client.post(f"/trips/{tid}/stops/1/0/reach", headers=host["headers"])
+    client.post(f"/trips/{tid}/stops/1/0/leave", headers=host["headers"])
+    client.post(f"/trips/{tid}/stops/1/1/reach", headers=host["headers"])
+    before = client.get(f"/trips/{tid}/live", headers=host["headers"]).json()["stops"]
+    second = before[1]["name"]
+    r = client.post(f"/trips/{tid}/stops/1/insert", json={"after_index": 0, "name": "Chai Point", "lat": 9.9, "lon": 76.2,
+                                                          "group": "food"}, headers=host["headers"]).json()
+    names = [s["name"] for s in r["stops"]]
+    assert names[1] == "Chai Point" and names[2] == second
+    # The place I was at moved down one position, and kept its "reached" status.
+    assert r["stops"][2]["status"] == "reached" and r["stops"][1]["status"] == ""
+    assert r["stops"][0]["status"] == "left"

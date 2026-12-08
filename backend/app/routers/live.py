@@ -1,14 +1,16 @@
-"""Live trip: start / end, and reached / left / skipped for each place of the plan."""
+"""Live trip: start / end, reached / left / skipped for each place, and getting to the next one."""
 
-from fastapi import APIRouter, Depends, HTTPException, status
+import copy
+
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
-from app import live
+from app import live, pipelines, routing
 from app.auth import current_user, require_member
 from app.db import get_db
-from app.models import StopVisit, Trip, User, utcnow
+from app.models import Photo, StopVisit, Trip, User, utcnow
 from app.notify import notify_trip, system_message
-from app.schemas import StopActionIn, StopPatch
+from app.schemas import InsertStopIn, StopActionIn, StopPatch
 
 router = APIRouter(tags=["live"])
 
@@ -177,4 +179,91 @@ def rate_stop(
         visit.note = body.note.strip()
     visit.updated_at = utcnow()
     db.commit()
+    return live.live_payload(db, trip, user.id, day)
+
+
+# --------------------------------------------------------------------------- getting there
+
+
+def _pos(item: dict) -> tuple[float, float] | None:
+    lat, lon = item.get("lat"), item.get("lon")
+    return (float(lat), float(lon)) if isinstance(lat, (int, float)) and isinstance(lon, (int, float)) and lat else None
+
+
+@router.get("/trips/{trip_id}/route")
+def route(
+    trip_id: str,
+    day: int,
+    to_index: int,
+    from_index: int | None = None,
+    lat: float | None = None,
+    lon: float | None = None,
+    stops: bool = True,
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db),
+):
+    """How to get to a place of the plan, from the previous place (or from where you are)."""
+    trip = require_member(db, trip_id, user)
+    to_item = _stop(trip, day, to_index)
+    b = _pos(to_item)
+    a = (lat, lon) if lat is not None and lon is not None else (
+        _pos(_stop(trip, day, from_index)) if from_index is not None else None
+    )
+    if a is None or b is None:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "These places have no map location yet")
+    return {"from": {"lat": a[0], "lon": a[1]}, "to": {"lat": b[0], "lon": b[1], "name": to_item.get("name", "")},
+            **routing.route_between(a, b, str(to_item.get("name", "")), with_stops=stops)}
+
+
+_GROUP_TYPE = {"worth": ("sight", 30), "food": ("food", 30), "practical": ("activity", 15)}
+
+
+def _add_minutes(hhmm: str, minutes: int) -> str:
+    try:
+        h, m = (int(x) for x in str(hhmm).split(":")[:2])
+    except ValueError:
+        return ""
+    total = (h * 60 + m + minutes) % (24 * 60)
+    return f"{total // 60:02d}:{total % 60:02d}"
+
+
+@router.post("/trips/{trip_id}/stops/{day}/insert")
+def insert_stop(
+    trip_id: str, day: int, body: InsertStopIn, background: BackgroundTasks,
+    user: User = Depends(current_user), db: Session = Depends(get_db),
+):
+    """Add a stop found on the way into today's plan, right after the place you left."""
+    trip = require_member(db, trip_id, user)
+    plan = copy.deepcopy(trip.plan_json or {})
+    plan_day = next((d for d in plan.get("days", []) if d.get("day") == day), None)
+    if plan_day is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "That day is not in the plan")
+    items = plan_day.setdefault("items", [])
+    at = min(body.after_index + 1, len(items))
+    before = items[at - 1] if at > 0 else {}
+    kind, minutes = _GROUP_TYPE[body.group]
+    items.insert(at, {
+        "time": _add_minutes(before.get("time", ""), int(before.get("duration_min") or 45)) if before else "",
+        "slot": before.get("slot", ""),
+        "name": body.name.strip()[:200],
+        "type": kind,
+        "area": before.get("area", ""),
+        "description": "A stop you added on the way.",
+        "duration_min": minutes,
+        "est_cost": 0,
+        "tip": "",
+        "lat": body.lat,
+        "lon": body.lon,
+        "maps_url": f"https://www.google.com/maps/search/?api=1&query={body.lat},{body.lon}",
+        "added_on_the_way": True,
+    })
+    trip.plan_json = plan
+    # Progress and photos are stored by position, so move the later ones down one place.
+    for model, col, day_col in ((StopVisit, StopVisit.item_index, StopVisit.day), (Photo, Photo.stop_index, Photo.stop_day)):
+        db.query(model).filter(model.trip_id == trip.id, day_col == day, col >= at).update(
+            {col: col + 1}, synchronize_session=False
+        )
+    system_message(db, trip.id, f"➕ {user.name} added {body.name.strip()} to today's plan")
+    db.commit()
+    background.add_task(pipelines.add_plan_images, trip.id)
     return live.live_payload(db, trip, user.id, day)

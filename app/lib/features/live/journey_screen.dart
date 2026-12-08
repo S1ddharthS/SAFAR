@@ -99,9 +99,21 @@ class _JourneyScreenState extends ConsumerState<JourneyScreen> {
     }
     final go = await showSafarSheet<bool>(
       context,
-      builder: (_) => NextPlaceSheet(from: left, to: stops[nextIndex], dayColor: _color),
+      builder: (_) => NextPlaceSheet(
+        tripId: _id,
+        day: data['day']['day'] as int,
+        from: left,
+        to: stops[nextIndex],
+        dayColor: _color,
+        // A stop added from "on the way" becomes the next place.
+        onInserted: (fresh) {
+          if (mounted) setState(() => _data = fresh);
+        },
+      ),
     );
-    if (go == true && mounted) await _act(stops[nextIndex], 'go');
+    final latest = _data;
+    final target = latest?['next_index'] as int?;
+    if (go == true && mounted && latest != null && target != null) await _act(_stops(latest)[target], 'go');
   }
 
   List<Json> _stops(Json data) => ((data['stops'] as List?) ?? const []).map((e) => Json.from(e as Map)).toList();
