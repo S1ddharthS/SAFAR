@@ -504,6 +504,10 @@ class _PlanSection extends StatelessWidget {
                   ),
                 ]),
               ),
+              if ('${d['image'] ?? ''}'.isNotEmpty) ...[
+                const SizedBox(width: 10),
+                CreditedImage(url: '${d['image']}', height: 58, width: 58, radius: 12, label: '${d['base'] ?? ''}'),
+              ],
             ]),
           ),
         ),

@@ -215,3 +215,54 @@ def test_trip_types(client, make_user):
     r = client.patch(f"/trips/{open_trip['id']}", json={"trip_type": "friends"}, headers=a["headers"]).json()
     assert not r["is_public"] and r["trip_type"] == "friends"
     assert "SOLO" in ai.TRIP_STYLE["solo"]
+
+
+def test_place_picture_matching():
+    from app.place_images import pick_page
+
+    kochi = (9.958, 76.259)
+    pages = [
+        {"index": 1, "title": "Mysore Palace", "thumbnail": {"source": "https://x/mysore.jpg"},
+         "coordinates": [{"lat": 12.30, "lon": 76.65}]},
+        {"index": 2, "title": "Mattancherry Palace", "thumbnail": {"source": "https://x/mattancherry.jpg"},
+         "coordinates": [{"lat": 9.958, "lon": 76.259}]},
+    ]
+    assert pick_page(pages, "Mattancherry Palace", *kochi)["url"].endswith("mattancherry.jpg")
+    # Right name but 300 km away: rejected.
+    far = [{**pages[1], "coordinates": [{"lat": 12.3, "lon": 76.6}]}]
+    assert pick_page(far, "Mattancherry Palace", *kochi) is None
+    # Only generic words ("beach", "sunset"): never guess.
+    assert pick_page(pages, "Sunset at the beach", *kochi) is None
+    # Maps and logos are skipped.
+    logo = [{"index": 1, "title": "Mattancherry", "thumbnail": {"source": "https://x/Mattancherry_map.svg"}}]
+    assert pick_page(logo, "Mattancherry Palace", None, None) is None
+
+
+def test_enrich_plan_days_and_places():
+    from app.place_images import enrich_plan
+
+    plan = {"region": "Kerala", "days": [
+        {"day": 1, "base": "Kochi", "items": [
+            {"name": "Mattancherry Palace", "area": "Kochi", "type": "sight"},
+            {"name": "Cab to hotel", "area": "Kochi", "type": "transport"},
+            {"name": "Kashi Art Cafe", "area": "Fort Kochi", "type": "food"},
+        ]},
+        {"day": 2, "base": "Kochi", "items": [{"name": "Chinese Fishing Nets", "area": "Fort Kochi", "type": "sight"}]},
+    ]}
+    calls = []
+
+    def place(key, item):
+        calls.append(key)
+        return {"url": f"https://img/{item['name']}.jpg", "credit": "Wikimedia"} if "cafe" not in key else None
+
+    def day(key, info):
+        return {"url": "https://img/kochi-town.jpg", "credit": "Someone · Unsplash"}
+
+    assert enrich_plan(plan, place, day)
+    d1, d2 = plan["days"]
+    assert d1["image"].endswith("kochi-town.jpg")
+    assert d1["items"][0]["image"].endswith("Mattancherry Palace.jpg")
+    assert "image" not in d1["items"][1] and "image" not in d1["items"][2]  # transport skipped, cafe not found
+    assert d2["image"].endswith("Chinese Fishing Nets.jpg")  # same town again: uses its own place photo
+    assert not any("transport" in c or "cab" in c for c in calls)
+    assert not enrich_plan(plan, place, day)  # already checked: no new lookups

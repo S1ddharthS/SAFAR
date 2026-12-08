@@ -342,3 +342,16 @@ class CheckIn(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
     user: Mapped[User] = relationship()
+
+
+class PlaceImage(Base):
+    """Cached photo lookup for a plan place or day town. An empty url means "nothing found"."""
+
+    __tablename__ = "place_images"
+
+    key: Mapped[str] = mapped_column(String(300), primary_key=True)
+    url: Mapped[str] = mapped_column(String(600), default="")
+    credit: Mapped[str] = mapped_column(String(200), default="")
+    title: Mapped[str] = mapped_column(String(200), default="")
+    source: Mapped[str] = mapped_column(String(16), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)

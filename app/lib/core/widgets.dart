@@ -797,23 +797,51 @@ class TripCover extends StatelessWidget {
   final bool showCredit;
 
   @override
+  Widget build(BuildContext context) => CreditedImage(
+        url: '${trip['cover_url'] ?? ''}',
+        credit: showCredit ? '${trip['cover_credit'] ?? ''}' : '',
+        height: height,
+        radius: radius,
+        label: '${trip['destination'] ?? ''}',
+      );
+}
+
+/// A photo with a small "Photo: credit" tag, as Unsplash and Wikimedia ask for.
+class CreditedImage extends StatelessWidget {
+  const CreditedImage({
+    super.key,
+    required this.url,
+    this.credit = '',
+    this.height = 150,
+    this.width = double.infinity,
+    this.radius = 18,
+    this.label,
+    this.onTap,
+  });
+  final String url;
+  final String credit;
+  final double height;
+  final double width;
+  final double radius;
+  final String? label;
+  final VoidCallback? onTap;
+
+  @override
   Widget build(BuildContext context) {
-    final url = '${trip['cover_url'] ?? ''}';
-    final credit = '${trip['cover_credit'] ?? ''}';
     if (url.isEmpty) return const SizedBox.shrink();
     return SizedBox(
       height: height,
-      width: double.infinity,
+      width: width,
       child: ClipRRect(
         borderRadius: BorderRadius.circular(radius),
         child: Stack(fit: StackFit.expand, children: [
-          NetImage(url, label: '${trip['destination'] ?? ''}'),
-          if (showCredit && credit.isNotEmpty)
+          NetImage(url, label: label),
+          if (credit.isNotEmpty)
             Positioned(
               right: 8,
               bottom: 8,
               child: Container(
-                constraints: const BoxConstraints(maxWidth: 240),
+                constraints: BoxConstraints(maxWidth: width.isFinite ? width - 16 : 240),
                 padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
                 decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.45), borderRadius: BorderRadius.circular(8)),
                 child: Text(
@@ -824,10 +852,45 @@ class TripCover extends StatelessWidget {
                 ),
               ),
             ),
+          if (onTap != null) Material(color: Colors.transparent, child: InkWell(onTap: onTap)),
         ]),
       ),
     );
   }
+}
+
+/// Full-screen photo with pinch-zoom, title and credit.
+Future<void> showPhotoViewer(BuildContext context, {required String url, String title = '', String credit = ''}) {
+  return showDialog<void>(
+    context: context,
+    barrierColor: Colors.black.withValues(alpha: 0.92),
+    builder: (c) => GestureDetector(
+      onTap: () => Navigator.pop(c),
+      child: Material(
+        color: Colors.transparent,
+        child: SafeArea(
+          child: Column(children: [
+            Align(
+              alignment: Alignment.centerRight,
+              child: IconButton(onPressed: () => Navigator.pop(c), icon: const Icon(Icons.close, color: Colors.white)),
+            ),
+            Expanded(child: InteractiveViewer(child: Center(child: NetImage(url, fit: BoxFit.contain, label: title)))),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
+              child: Column(children: [
+                if (title.isNotEmpty)
+                  Text(title, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w600)),
+                if (credit.isNotEmpty) ...[
+                  const SizedBox(height: 4),
+                  Text('Photo: $credit', textAlign: TextAlign.center, style: const TextStyle(color: Colors.white70, fontSize: 11.5)),
+                ],
+              ]),
+            ),
+          ]),
+        ),
+      ),
+    ),
+  );
 }
 
 /// Compact trip row (dashboard "other journeys", trips list).

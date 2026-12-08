@@ -52,7 +52,7 @@ def _clean(html: str) -> str:
 
 def _commons_credit(file_url: str) -> str:
     name = file_url.split("/")[-1].split("?")[0]
-    if name[:4].isdigit() and "px-" in name:  # thumbnail url: 1280px-Name.jpg
+    if re.match(r"^\d+px-", name):  # thumbnail url: 1280px-Name.jpg
         name = name.split("px-", 1)[1]
     try:
         data = httpx.get(

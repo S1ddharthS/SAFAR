@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import copy
 import logging
+from datetime import timedelta
 from collections import Counter
 
-from app import ai, geo, vision
+from app import ai, geo, place_images, vision
+from app.config import settings
 from app.db import SessionLocal
-from app.models import Album, Photo, Trip, TripMember
+from app.models import Album, PlaceImage, Photo, Trip, TripMember, utcnow
 from app.storage import StorageError, storage
 
 log = logging.getLogger("safar.pipelines")
@@ -58,6 +60,104 @@ def verify_plan_locations(trip_id: str) -> None:
             if trip is not None:
                 trip.plan_json = plan
                 db.commit()
+    # Pictures run after the coordinates are final, so the distance check uses them.
+    add_plan_images(trip_id)
+
+
+# --------------------------------------------------------------------------- plan pictures
+
+
+MISS_RETRY = timedelta(days=30)
+
+
+def _cached(key: str, fetch, cache_misses: bool = True) -> dict | None:
+    """Look a picture up once. Hits are kept; misses are retried after MISS_RETRY."""
+    key = key[:300]
+    with SessionLocal() as db:
+        row = db.get(PlaceImage, key)
+        if row is not None and (row.url or row.created_at > utcnow() - MISS_RETRY):
+            return {"url": row.url, "credit": row.credit, "title": row.title} if row.url else None
+    try:
+        hit = fetch()
+    except Exception as exc:  # network trouble: try again next time, don't cache
+        log.info("Picture lookup failed for %s: %s", key, exc)
+        raise place_images.LookupUnavailable(str(exc)) from exc
+    if not hit and not cache_misses:
+        return None
+    with SessionLocal() as db:
+        old = db.get(PlaceImage, key)
+        if old is not None:
+            db.delete(old)
+            db.flush()
+        db.add(PlaceImage(
+            key=key,
+            url=(hit or {}).get("url", "")[:600],
+            credit=(hit or {}).get("credit", "")[:200],
+            title=(hit or {}).get("title", "")[:200],
+            source=(hit or {}).get("source", "none")[:16],
+        ))
+        db.commit()
+    return hit
+
+
+def add_plan_images(trip_id: str) -> None:
+    """Wikipedia photo per place, Unsplash/Wikipedia photo per day. Cached per place."""
+    if not settings.enable_covers:
+        return
+    with SessionLocal() as db:
+        trip = db.get(Trip, trip_id)
+        if trip is None or not trip.plan_json:
+            return
+        plan = copy.deepcopy(trip.plan_json)
+
+    def place(key: str, item: dict):
+        return _cached(key, lambda: place_images.wiki_place(
+            str(item.get("name", "")), str(item.get("area", "")), item.get("lat"), item.get("lon")))
+
+    def day(key: str, info: dict):
+        return _cached(key, lambda: place_images.day_picture(info["town"], info["region"]), cache_misses=False)
+
+    if not place_images.enrich_plan(plan, place, day):
+        return
+    with SessionLocal() as db:
+        trip = db.get(Trip, trip_id)
+        if trip is None or not trip.plan_json:
+            return
+        trip.plan_json = _merge_images(trip.plan_json, plan)
+        db.commit()
+
+
+_IMAGE_KEYS = ("image", "image_credit", "image_title", "image_checked")
+
+
+def _merge_images(current: dict, enriched: dict) -> dict:
+    """Copy picture fields onto the latest plan, matching days by number and items by name,
+    so a plan edited while pictures were loading keeps the edit."""
+    out = copy.deepcopy(current)
+    by_day = {d.get("day"): d for d in enriched.get("days", [])}
+    for d in out.get("days", []):
+        src = by_day.get(d.get("day"))
+        if not src:
+            continue
+        if src.get("base") == d.get("base"):
+            d.update({k: src[k] for k in _IMAGE_KEYS if k in src})
+        items = {i.get("name"): i for i in src.get("items", [])}
+        for item in d.get("items", []):
+            match = items.get(item.get("name"))
+            if match:
+                item.update({k: match[k] for k in _IMAGE_KEYS if k in match})
+    return out
+
+
+def backfill_plan_images(limit: int = 25) -> None:
+    """Pictures for plans saved before this feature. Runs in the background at startup."""
+    with SessionLocal() as db:
+        ids = [
+            t.id for t in db.query(Trip).filter(Trip.plan_json.isnot(None)).limit(200)
+            if any("image_checked" not in d for d in (t.plan_json or {}).get("days", []))
+        ][:limit]
+    for trip_id in ids:
+        add_plan_images(trip_id)
 
 
 # --------------------------------------------------------------------------- photos
@@ -358,3 +458,4 @@ def backfill_covers(limit: int = 25) -> None:
         ids = [t.id for t in db.query(Trip).filter(Trip.cover_source == "").limit(limit)]
     for trip_id in ids:
         fetch_cover(trip_id)
+    backfill_plan_images()

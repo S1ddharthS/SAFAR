@@ -132,7 +132,11 @@ class _Overview extends StatelessWidget {
                   ),
                 ]),
               ),
-              Icon(Icons.chevron_right, size: 18, color: palette.faint),
+              if ('${d['image'] ?? ''}'.isNotEmpty) ...[
+                const SizedBox(width: 10),
+                CreditedImage(url: '${d['image']}', height: 58, width: 58, radius: 12, label: '${d['base'] ?? ''}'),
+              ] else
+                Icon(Icons.chevron_right, size: 18, color: palette.faint),
             ]),
           ),
         ),
@@ -281,7 +285,19 @@ class _DayTimeline extends StatelessWidget {
     final items = ((day['items'] as List?) ?? const []).map((e) => Json.from(e as Map)).toList();
     final color = context.safar.day(day['day'] as int? ?? 1);
     final date = parseDate(day['date']);
+    final dayImage = '${day['image'] ?? ''}';
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      if (dayImage.isNotEmpty) ...[
+        CreditedImage(
+          url: dayImage,
+          credit: '${day['image_credit'] ?? ''}',
+          height: 170,
+          label: '${day['base'] ?? day['title']}',
+          onTap: () => showPhotoViewer(context,
+              url: dayImage, title: 'Day ${day['day']} · ${day['base'] ?? day['title']}', credit: '${day['image_credit'] ?? ''}'),
+        ),
+        const SizedBox(height: 14),
+      ],
       Eyebrow('Day ${day['day']}${date != null ? ' · ${dateRange(day['date'], null)}' : ''}', color: color),
       const SizedBox(height: 6),
       Text('${day['title']}', style: context.texts.displaySmall),
@@ -327,10 +343,23 @@ class _ItemCard extends StatelessWidget {
     final cost = item['est_cost'] as num? ?? 0;
     final minutes = item['duration_min'] as num? ?? 0;
     final maps = '${item['maps_url'] ?? ''}';
+    final image = '${item['image'] ?? ''}';
     return SafarCard(
       padding: const EdgeInsets.all(14),
       radius: 18,
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        if (image.isNotEmpty) ...[
+          CreditedImage(
+            url: image,
+            credit: '${item['image_credit'] ?? ''}',
+            height: 140,
+            radius: 12,
+            label: '${item['name']}',
+            onTap: () => showPhotoViewer(context,
+                url: image, title: '${item['image_title'] ?? item['name']}', credit: '${item['image_credit'] ?? ''}'),
+          ),
+          const SizedBox(height: 10),
+        ],
         Text('${item['name']}', style: context.texts.titleSmall),
         Text('${item['area']}', style: context.texts.bodySmall),
         const SizedBox(height: 6),
