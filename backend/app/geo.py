@@ -33,11 +33,18 @@ def _to_degrees(value) -> float:
     return d + m / 60.0 + s / 3600.0
 
 
-def read_exif(path: Path) -> dict:
+def _image_source(src: "Path | bytes"):
+    """PIL accepts a path or a file object; photos may come from disk or storage."""
+    from io import BytesIO
+
+    return BytesIO(src) if isinstance(src, (bytes, bytearray)) else src
+
+
+def read_exif(path: "Path | bytes") -> dict:
     """Return taken_at (naive local camera time), lat, lon, width, height."""
     out: dict = {"taken_at": None, "lat": None, "lon": None, "width": 0, "height": 0}
     try:
-        with Image.open(path) as img:
+        with Image.open(_image_source(path)) as img:
             img = ImageOps.exif_transpose(img)
             out["width"], out["height"] = img.size
             exif = img.getexif()
@@ -69,6 +76,17 @@ def read_exif(path: Path) -> dict:
     return out
 
 
+def thumbnail_bytes(src: "Path | bytes", max_side: int = 1024) -> bytes:
+    from io import BytesIO
+
+    with Image.open(_image_source(src)) as img:
+        img = ImageOps.exif_transpose(img).convert("RGB")
+        img.thumbnail((max_side, max_side))
+        buf = BytesIO()
+        img.save(buf, "JPEG", quality=85, optimize=True)
+        return buf.getvalue()
+
+
 def make_thumbnail(src: Path, dst: Path, max_side: int = 1024) -> tuple[int, int]:
     with Image.open(src) as img:
         img = ImageOps.exif_transpose(img).convert("RGB")
@@ -78,10 +96,10 @@ def make_thumbnail(src: Path, dst: Path, max_side: int = 1024) -> tuple[int, int
         return img.size
 
 
-def jpeg_bytes(path: Path, max_side: int = 512) -> bytes:
+def jpeg_bytes(path: "Path | bytes", max_side: int = 512) -> bytes:
     from io import BytesIO
 
-    with Image.open(path) as img:
+    with Image.open(_image_source(path)) as img:
         img = ImageOps.exif_transpose(img).convert("RGB")
         img.thumbnail((max_side, max_side))
         buf = BytesIO()

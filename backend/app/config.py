@@ -17,7 +17,12 @@ def _bool(name: str, default: bool) -> bool:
 
 
 class Settings:
-    database_url: str = os.getenv("DATABASE_URL", f"sqlite:///{(BASE_DIR / 'safar.db').as_posix()}")
+    # Supabase: the Session pooler connection string from Project → Connect.
+    database_url: str = os.getenv("DATABASE_URL", "").strip() or f"sqlite:///{(BASE_DIR / 'safar.db').as_posix()}"
+    # Supabase Storage for photos. Leave empty to keep photos in UPLOAD_DIR.
+    supabase_url: str = os.getenv("SUPABASE_URL", "").strip()
+    supabase_service_key: str = os.getenv("SUPABASE_SERVICE_KEY", "").strip()
+    supabase_bucket: str = os.getenv("SUPABASE_BUCKET", "photos").strip()
     upload_dir: Path = Path(os.getenv("UPLOAD_DIR", str(BASE_DIR / "uploads")))
     model_dir: Path = Path(os.getenv("MODEL_DIR", str(BASE_DIR / "models")))
 

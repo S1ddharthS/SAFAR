@@ -4,13 +4,13 @@ import logging
 import threading
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
+from fastapi.responses import FileResponse, RedirectResponse
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.staticfiles import StaticFiles
 
 from app import ai, vision
 from app.config import settings
-from app.db import Base, SessionLocal, engine, ensure_columns
+from app.db import Base, SessionLocal, engine, ensure_columns, lock_down_tables
 from app.routers import (
     albums,
     assistant,
@@ -27,6 +27,7 @@ from app.routers import (
     users,
 )
 from app.seed import seed, seed_extras
+from app.storage import storage
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
@@ -35,6 +36,9 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name
 async def lifespan(_: FastAPI):
     Base.metadata.create_all(engine)
     ensure_columns()
+    lock_down_tables()
+    if storage.kind == "supabase":
+        storage.ensure_bucket()
     if settings.seed_demo:
         with SessionLocal() as db:
             seed(db)
@@ -59,9 +63,18 @@ for module in (
 ):
     app.include_router(module.router)
 
-app.mount("/uploads", StaticFiles(directory=settings.upload_dir), name="uploads")
+@app.get("/uploads/{rel:path}", include_in_schema=False)
+def serve_upload(rel: str):
+    """Photo URLs stay /uploads/...; with Supabase they redirect to a short-lived signed URL."""
+    local = storage.local_file(rel)
+    if local is not None:
+        return FileResponse(local, headers={"Cache-Control": "private, max-age=86400"})
+    url = storage.signed_url(rel)
+    if url is None:
+        raise HTTPException(404, "Not found")
+    return RedirectResponse(url, status_code=307)
 
 
 @app.get("/health")
 def health():
-    return {"ok": True, "ai": ai.status(), "vision": vision.status()}
+    return {"ok": True, "ai": ai.status(), "vision": vision.status(), "database": engine.dialect.name, "storage": storage.kind}

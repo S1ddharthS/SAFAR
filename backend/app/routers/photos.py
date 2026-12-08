@@ -2,7 +2,7 @@ import json
 import logging
 import uuid
 from datetime import datetime
-from pathlib import Path
+from io import BytesIO
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, UploadFile, status
 from PIL import Image
@@ -10,17 +10,18 @@ from sqlalchemy.orm import Session
 
 from app import geo, pipelines
 from app.auth import current_user, require_member
-from app.config import settings
 from app.db import get_db
 from app.models import Photo, User, utcnow
 from app.schemas import CaptionIn
 from app.serializers import photo_out
+from app.storage import StorageError, storage
 
 router = APIRouter(tags=["photos"])
 log = logging.getLogger("safar.photos")
 
 MAX_BYTES = 25 * 1024 * 1024
 ALLOWED = {"JPEG": ".jpg", "PNG": ".png", "WEBP": ".webp", "MPO": ".jpg"}
+_MIME = {"JPEG": "image/jpeg", "PNG": "image/png", "WEBP": "image/webp", "MPO": "image/jpeg"}
 
 
 @router.post("/trips/{trip_id}/photos", status_code=201)
@@ -49,8 +50,6 @@ async def upload_photos(
         except json.JSONDecodeError:
             hints = []
 
-    folder = settings.upload_dir / trip.id
-    (folder / "thumbs").mkdir(parents=True, exist_ok=True)
     saved: list[Photo] = []
     skipped: list[dict] = []
 
@@ -61,30 +60,29 @@ async def upload_photos(
         if len(data) > MAX_BYTES:
             skipped.append({"file": name, "reason": "Larger than 25 MB"})
             continue
-        stem = uuid.uuid4().hex
-        tmp = folder / f"{stem}.upload"
-        tmp.write_bytes(data)
         try:
-            with Image.open(tmp) as img:
+            with Image.open(BytesIO(data)) as img:
                 fmt = img.format or ""
             if fmt not in ALLOWED:
                 raise ValueError(f"unsupported format {fmt or 'unknown'}")
+            thumb_data = geo.thumbnail_bytes(data)
         except Exception as exc:
-            tmp.unlink(missing_ok=True)
             skipped.append({"file": name, "reason": f"Not a supported image ({exc}). Use JPEG/PNG/WebP."})
             continue
 
-        original = folder / f"{stem}{ALLOWED[fmt]}"
-        tmp.replace(original)
-        thumb = folder / "thumbs" / f"{stem}.jpg"
+        stem = uuid.uuid4().hex
+        original = f"{trip.id}/{stem}{ALLOWED[fmt]}"
+        thumb = f"{trip.id}/thumbs/{stem}.jpg"
         try:
-            geo.make_thumbnail(original, thumb)
-        except Exception as exc:
-            original.unlink(missing_ok=True)
-            skipped.append({"file": name, "reason": f"Could not process image ({exc})"})
+            storage.put(original, data, _MIME[fmt])
+            storage.put(thumb, thumb_data, "image/jpeg")
+        except StorageError as exc:
+            log.warning("Storage upload failed: %s", exc)
+            storage.delete([original, thumb])
+            skipped.append({"file": name, "reason": "Could not save the photo right now. Try again."})
             continue
 
-        exif = geo.read_exif(original)
+        exif = geo.read_exif(data)
         taken_at, time_source = exif["taken_at"], "exif"
         if taken_at is None:
             taken_at, time_source = _parse_time(hint.get("taken_at")), "client"
@@ -104,8 +102,8 @@ async def upload_photos(
         photo = Photo(
             trip_id=trip.id,
             user_id=user.id,
-            file_path=original.relative_to(settings.upload_dir).as_posix(),
-            thumb_path=thumb.relative_to(settings.upload_dir).as_posix(),
+            file_path=original,
+            thumb_path=thumb,
             original_name=name[:255],
             taken_at=taken_at,
             time_source=time_source,
@@ -176,7 +174,6 @@ def delete_photo(photo_id: str, user: User = Depends(current_user), db: Session 
     trip = require_member(db, photo.trip_id, user)
     if photo.user_id != user.id and trip.owner_id != user.id:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Only the uploader or the host can delete this")
-    for rel in (photo.file_path, photo.thumb_path):
-        Path(settings.upload_dir / rel).unlink(missing_ok=True)
+    storage.delete([photo.file_path, photo.thumb_path])
     db.delete(photo)
     db.commit()

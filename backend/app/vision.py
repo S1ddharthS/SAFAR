@@ -118,11 +118,14 @@ def warm_up() -> None:
         _engine.load()
 
 
-def _basic_quality(path: Path) -> tuple[float, float]:
+def _basic_quality(path: "Path | bytes") -> tuple[float, float]:
     """Return (sharpness, brightness) using OpenCV."""
     import cv2
 
-    data = np.fromfile(str(path), dtype=np.uint8)
+    if isinstance(path, (bytes, bytearray)):
+        data = np.frombuffer(path, dtype=np.uint8)
+    else:
+        data = np.fromfile(str(path), dtype=np.uint8)
     img = cv2.imdecode(data, cv2.IMREAD_GRAYSCALE)
     if img is None:
         return 0.0, 0.0
@@ -135,7 +138,7 @@ def _basic_quality(path: Path) -> tuple[float, float]:
     return sharpness, brightness
 
 
-def analyze(path: Path) -> dict:
+def analyze(path: "Path | bytes") -> dict:
     """Analyse one image. Always returns a result, even without the GPU models."""
     sharpness, brightness = _basic_quality(path)
     bad_exposure = brightness < 35 or brightness > 235
@@ -154,7 +157,10 @@ def analyze(path: Path) -> dict:
             import torch
             from PIL import Image, ImageOps
 
-            with Image.open(path) as img:
+            from io import BytesIO
+
+            src = BytesIO(path) if isinstance(path, (bytes, bytearray)) else path
+            with Image.open(src) as img:
                 img = ImageOps.exif_transpose(img).convert("RGB")
                 tensor = _engine.preprocess(img).unsqueeze(0).to(_engine.device)
             if _engine.device == "cuda":

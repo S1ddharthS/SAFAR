@@ -7,9 +7,9 @@ import logging
 from collections import Counter
 
 from app import ai, geo, vision
-from app.config import settings
 from app.db import SessionLocal
 from app.models import Album, Photo, Trip, TripMember
+from app.storage import StorageError, storage
 
 log = logging.getLogger("safar.pipelines")
 
@@ -69,9 +69,14 @@ def analyze_photos(photo_ids: list[str]) -> None:
             photo = db.get(Photo, photo_id)
             if photo is None or photo.analyzed:
                 continue
-            path = settings.upload_dir / photo.file_path
+            rel = photo.file_path
             lat, lon, has_place = photo.lat, photo.lon, bool(photo.place_name)
-        result = vision.analyze(path)
+        try:
+            data = storage.read(rel)
+        except StorageError as exc:
+            log.warning("Photo %s unreadable: %s", photo_id, exc)
+            continue
+        result = vision.analyze(data)
         place = ""
         if lat is not None and lon is not None and not has_place:
             place = geo.reverse_geocode(lat, lon)
@@ -216,10 +221,10 @@ def _generate_album(album_id: str) -> None:
         text = None
         if index < MAX_CHAPTERS_WITH_AI:
             try:
-                images = [(p.id, geo.jpeg_bytes(settings.upload_dir / p.file_path)) for p in photos_c]
+                images = [(p.id, geo.jpeg_bytes(storage.read(p.file_path))) for p in photos_c]
                 text, provider = ai.write_chapter(images, chapter["place"], when, chapter["tags"], destination)
                 providers.add(provider)
-            except ai.AIUnavailable as exc:
+            except (ai.AIUnavailable, StorageError) as exc:
                 log.info("Chapter text fallback: %s", exc)
         captions = {c["id"]: c["caption"] for c in (text or {}).get("captions", [])}
         title = (text or {}).get("title") or chapter["place"] or f"Day of {chapter['date']}"

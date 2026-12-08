@@ -14,6 +14,8 @@ os.environ.update(
     ENABLE_GEOCODING="false",
     SEED_DEMO="false",
     GEMINI_API_KEY="",
+    SUPABASE_URL="",
+    SUPABASE_SERVICE_KEY="",
     OLLAMA_URL="http://127.0.0.1:9",  # nothing listens here: AI is "unavailable"
     JWT_SECRET="test-secret-that-is-long-enough-for-hs256-ok",
 )

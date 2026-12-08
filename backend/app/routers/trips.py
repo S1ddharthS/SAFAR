@@ -7,10 +7,11 @@ from sqlalchemy.orm import Session
 from app import ai, pipelines
 from app.auth import current_user, get_trip, membership, require_member, require_owner
 from app.db import get_db
-from app.models import Invite, Trip, TripMember, User, utcnow
+from app.models import Invite, Photo, Trip, TripMember, User, utcnow
 from app.schemas import PlanRequest, ReplanIn, TripIn, TripPatch
 from app.notify import notify_trip, system_message
 from app.serializers import trip_detail, trip_summary
+from app.storage import storage
 
 router = APIRouter(tags=["trips"])
 
@@ -142,8 +143,10 @@ def update_trip(
 @router.delete("/trips/{trip_id}", status_code=204)
 def delete_trip(trip_id: str, user: User = Depends(current_user), db: Session = Depends(get_db)):
     trip = require_owner(db, trip_id, user)
+    files = [p for ph in db.query(Photo).filter(Photo.trip_id == trip_id) for p in (ph.file_path, ph.thumb_path)]
     db.delete(trip)
     db.commit()
+    storage.delete(files)
 
 
 @router.post("/trips/{trip_id}/plan")
