@@ -7,6 +7,7 @@ import '../../core/api.dart';
 import '../../core/data.dart';
 import '../../core/session.dart';
 import '../../core/widgets.dart';
+import '../notifications/notifications_screen.dart' show CountBadge;
 import '../planner/plan_view.dart';
 
 /// Trip workspace: header + segmented sections. Each section links to its own screen.
@@ -38,7 +39,7 @@ Future<void> shareInvite(BuildContext context, WidgetRef ref, String tripId) asy
   }
 }
 
-enum _Section { overview, plan, people, memories }
+enum _Section { overview, plan, people, spend, memories }
 
 class _Workspace extends ConsumerStatefulWidget {
   const _Workspace({required this.trip});
@@ -60,6 +61,9 @@ class _WorkspaceState extends ConsumerState<_Workspace> {
     ref.invalidate(photosProvider(id));
     ref.invalidate(albumsProvider(id));
     ref.invalidate(matchesProvider(id));
+    ref.invalidate(proposalsProvider(id));
+    ref.invalidate(balancesProvider(id));
+    ref.invalidate(checklistProvider(id));
     if (isOwner) ref.invalidate(joinRequestsProvider(id));
     try {
       await ref.read(tripProvider(id).future);
@@ -115,6 +119,22 @@ class _WorkspaceState extends ConsumerState<_Workspace> {
               title: Text('${trip['title']}', maxLines: 1, overflow: TextOverflow.ellipsis),
               actions: [
                 IconButton(
+                  tooltip: 'Trip chat',
+                  onPressed: () async {
+                    await context.push('/trip/$id/chat');
+                    ref.invalidate(tripProvider(id));
+                  },
+                  icon: CountBadge(
+                    count: trip['unread_messages'] as int? ?? 0,
+                    child: const Icon(Icons.forum_outlined),
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'AI assistant',
+                  onPressed: () => context.push('/trip/$id/assistant'),
+                  icon: const Icon(Icons.auto_awesome_outlined),
+                ),
+                IconButton(
                   tooltip: 'Invite friends',
                   onPressed: () => shareInvite(context, ref, id),
                   icon: const Icon(Icons.person_add_alt_1_outlined),
@@ -141,6 +161,7 @@ class _WorkspaceState extends ConsumerState<_Workspace> {
                     SafarTabItem(value: _Section.overview, label: 'Overview', icon: Icons.dashboard_outlined),
                     SafarTabItem(value: _Section.plan, label: 'Plan', icon: Icons.calendar_month_outlined),
                     SafarTabItem(value: _Section.people, label: 'People', icon: Icons.group_outlined),
+                    SafarTabItem(value: _Section.spend, label: 'Spend', icon: Icons.account_balance_wallet_outlined),
                     SafarTabItem(value: _Section.memories, label: 'Memories', icon: Icons.auto_stories_outlined),
                   ],
                 ),
@@ -153,6 +174,7 @@ class _WorkspaceState extends ConsumerState<_Workspace> {
                       _Section.overview => _OverviewSection(trip: trip, onSection: (s) => setState(() => _section = s)),
                       _Section.plan => _PlanSection(trip: trip),
                       _Section.people => _PeopleSection(trip: trip),
+                      _Section.spend => _SpendSection(trip: trip),
                       _Section.memories => _MemoriesSection(trip: trip),
                     },
                   ),
@@ -293,8 +315,9 @@ class _OverviewSection extends ConsumerWidget {
           child: StatTile(
             label: 'Budget',
             value: budget == null ? '—' : money(budget, '${trip['currency'] ?? 'INR'}'),
-            hint: 'AI estimate',
+            hint: 'Track spending',
             icon: Icons.account_balance_wallet_outlined,
+            onTap: () => onSection(_Section.spend),
           ),
         ),
         const SizedBox(width: 10),
@@ -336,6 +359,21 @@ class _OverviewSection extends ConsumerWidget {
         caption: 'Chapters, captions and a PDF photo book',
         onTap: () => context.push('/trip/$id/albums'),
       ),
+      const SizedBox(height: 22),
+      const SectionHeader(eyebrow: 'On the trip', title: 'Travel tools'),
+      if (((trip['members'] as List?)?.length ?? 1) <= 1) ...[
+        _SafetyHighlight(tripId: id),
+        const SizedBox(height: 10),
+      ],
+      Row(children: [
+        Expanded(child: _ToolTile(icon: Icons.auto_awesome_outlined, label: 'Assistant', onTap: () => context.push('/trip/$id/assistant'))),
+        const SizedBox(width: 10),
+        Expanded(child: _ToolTile(icon: Icons.place_outlined, label: 'Nearby', onTap: () => context.push('/trip/$id/nearby'))),
+        const SizedBox(width: 10),
+        Expanded(child: _ToolTile(icon: Icons.checklist_rounded, label: 'Checklist', onTap: () => context.push('/trip/$id/checklist'))),
+        const SizedBox(width: 10),
+        Expanded(child: _ToolTile(icon: Icons.shield_outlined, label: 'Safety', onTap: () => context.push('/trip/$id/safety'))),
+      ]),
       const SizedBox(height: 16),
       const InfoBanner(
         text: 'Plans are AI-suggested: check prices and opening times before booking. '
@@ -388,6 +426,8 @@ class _PlanSection extends StatelessWidget {
           ]),
         ]),
       ),
+      const SizedBox(height: 10),
+      _VotesTile(tripId: id),
       const SizedBox(height: 18),
       const SectionHeader(eyebrow: 'Schedule', title: 'Day by day'),
       for (final d in days)
@@ -567,6 +607,126 @@ class _MemoriesSection extends ConsumerWidget {
   }
 }
 
+class _ToolTile extends StatelessWidget {
+  const _ToolTile({required this.icon, required this.label, required this.onTap});
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => SafarCard(
+        onTap: onTap,
+        padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 4),
+        radius: 18,
+        child: Column(children: [
+          IconBox(icon, size: 36),
+          const SizedBox(height: 8),
+          Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: context.texts.labelMedium),
+        ]),
+      );
+}
+
+/// Friend-style highlight card for solo trips.
+class _SafetyHighlight extends StatelessWidget {
+  const _SafetyHighlight({required this.tripId});
+  final String tripId;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.safar;
+    return SafarCard(
+      onTap: () => context.push('/trip/$tripId/safety'),
+      padding: const EdgeInsets.all(14),
+      radius: 18,
+      color: palette.jadeSoft.withValues(alpha: 0.7),
+      borderColor: palette.jade.withValues(alpha: 0.3),
+      child: Row(children: [
+        IconBox(Icons.verified_user_outlined, color: palette.jade, background: palette.surface),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('Travelling solo?', style: context.texts.titleSmall),
+            Text('One tap to tell family you\'re safe, with your location.', style: context.texts.bodySmall),
+          ]),
+        ),
+        Icon(Icons.chevron_right, color: palette.jade),
+      ]),
+    );
+  }
+}
+
+class _VotesTile extends ConsumerWidget {
+  const _VotesTile({required this.tripId});
+  final String tripId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final list = ref.watch(proposalsProvider(tripId)).valueOrNull ?? const [];
+    final open = list.where((p) => p['status'] == 'open').length;
+    return SafarActionTile(
+      icon: Icons.how_to_vote_outlined,
+      label: open > 0 ? '$open change${open == 1 ? '' : 's'} waiting for your vote' : 'Plan votes',
+      caption: 'Ask AI for a change; the group decides',
+      trailing: open > 0 ? StatusChip('$open open', tone: ChipTone.ember) : null,
+      onTap: () => context.push('/trip/$tripId/proposals'),
+    );
+  }
+}
+
+class _SpendSection extends ConsumerWidget {
+  const _SpendSection({required this.trip});
+  final Json trip;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final id = trip['id'] as String;
+    final b = ref.watch(balancesProvider(id)).valueOrNull;
+    final checklist = ref.watch(checklistProvider(id)).valueOrNull ?? const [];
+    final done = checklist.where((i) => i['done'] == true).length;
+    final transfers = ((b?['transfers'] as List?) ?? const []).length;
+    final planned = b?['planned_budget'] as num?;
+    final total = b?['total'] as num? ?? 0;
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Row(children: [
+        Expanded(
+          child: StatTile(
+            label: 'Spent',
+            value: money(total),
+            hint: planned == null || planned == 0 ? 'Shared costs' : 'of ${money(planned)} planned',
+            icon: Icons.payments_outlined,
+            onTap: () => context.push('/trip/$id/expenses'),
+          ),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: StatTile(
+            label: 'Your share',
+            value: money(b?['my_share'] as num? ?? 0),
+            hint: transfers == 0 ? 'All settled' : '$transfers to settle',
+            icon: Icons.person_outline,
+            onTap: () => context.push('/trip/$id/expenses'),
+          ),
+        ),
+      ]),
+      const SizedBox(height: 14),
+      SafarActionTile(
+        icon: Icons.account_balance_wallet_outlined,
+        label: 'Expenses & settle up',
+        caption: 'Who paid, who owes whom, CSV export',
+        trailing: transfers > 0 ? StatusChip('$transfers due', tone: ChipTone.ember) : null,
+        onTap: () => context.push('/trip/$id/expenses'),
+      ),
+      const SizedBox(height: 10),
+      SafarActionTile(
+        icon: Icons.checklist_rounded,
+        label: 'Checklist',
+        caption: checklist.isEmpty ? 'Packing, bookings and to-dos, with AI suggestions' : '$done of ${checklist.length} done',
+        onTap: () => context.push('/trip/$id/checklist'),
+      ),
+    ]);
+  }
+}
+
 // ---------------------------------------------------------------- settings
 
 class _TripSettingsSheet extends ConsumerStatefulWidget {
@@ -581,6 +741,7 @@ class _TripSettingsSheetState extends ConsumerState<_TripSettingsSheet> {
   late final _title = TextEditingController(text: '${widget.trip['title']}');
   late final _description = TextEditingController(text: '${widget.trip['description'] ?? ''}');
   late bool _public = widget.trip['is_public'] == true;
+  late bool _discoverable = widget.trip['discoverable'] == true;
   late int _max = (widget.trip['max_members'] as int?) ?? 6;
   bool _saving = false;
 
@@ -598,6 +759,7 @@ class _TripSettingsSheetState extends ConsumerState<_TripSettingsSheet> {
         'title': _title.text.trim(),
         'description': _description.text.trim(),
         'is_public': _public,
+        'discoverable': _discoverable,
         'max_members': _max,
       });
       if (mounted) Navigator.pop(context, true);
@@ -622,6 +784,14 @@ class _TripSettingsSheetState extends ConsumerState<_TripSettingsSheet> {
             title: const Text('Open trip'),
             subtitle: const Text('Listed on Explore; travellers can request to join. You approve each one.'),
           ),
+          if (!_public)
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              value: _discoverable,
+              onChanged: (v) => setState(() => _discoverable = v),
+              title: const Text('Let travellers going the same way find me'),
+              subtitle: const Text('Not listed on Explore. People with overlapping trips see your name and dates, and you can invite them.'),
+            ),
           Row(children: [
             const Expanded(child: Text('Max people')),
             IconButton(onPressed: _max > 1 ? () => setState(() => _max--) : null, icon: const Icon(Icons.remove_circle_outline)),

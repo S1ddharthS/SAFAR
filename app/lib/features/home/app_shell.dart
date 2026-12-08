@@ -1,16 +1,65 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../core/api.dart';
+import '../../core/data.dart';
 import '../../core/widgets.dart';
 
 /// Bottom-navigation shell: Home · Explore · Plan (AI) · Trips · Profile.
-class AppShell extends StatelessWidget {
+/// Also polls the notification count every 30 seconds.
+class AppShell extends ConsumerStatefulWidget {
   const AppShell({super.key, required this.shell});
   final StatefulNavigationShell shell;
 
   @override
+  ConsumerState<AppShell> createState() => _AppShellState();
+}
+
+class _AppShellState extends ConsumerState<AppShell> with WidgetsBindingObserver {
+  Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _poll();
+    _timer = Timer.periodic(const Duration(seconds: 30), (_) => _poll());
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _poll();
+  }
+
+  Future<void> _poll() async {
+    try {
+      final res = await ref.read(apiProvider).get('/me/notifications') as Map;
+      if (!mounted) return;
+      final unread = res['unread'] as int? ?? 0;
+      final before = ref.read(unreadNotificationsProvider);
+      ref.read(unreadNotificationsProvider.notifier).state = unread;
+      if (unread > before) {
+        // Something happened: refresh lists that may show it.
+        ref.invalidate(myTripsProvider);
+        ref.invalidate(myRequestsProvider);
+      }
+    } catch (_) {}
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final palette = context.safar;
+    final shell = widget.shell;
     return Scaffold(
       body: shell,
       bottomNavigationBar: Container(

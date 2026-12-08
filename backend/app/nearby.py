@@ -58,7 +58,7 @@ def _query(query: str) -> list[dict]:
         raise NearbyUnavailable("Overpass recently failed")
     for url in _MIRRORS:
         try:
-            resp = httpx.post(url, data={"data": query}, headers={"User-Agent": settings.nominatim_user_agent}, timeout=12.0)
+            resp = httpx.post(url, data={"data": query}, headers={"User-Agent": settings.nominatim_user_agent}, timeout=6.0)
             if resp.status_code == 200 and resp.headers.get("content-type", "").startswith("application/json"):
                 return resp.json().get("elements", [])
             log.info("Overpass %s answered %s", url, resp.status_code)

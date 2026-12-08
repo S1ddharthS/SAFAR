@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../core/data.dart';
 import '../../core/session.dart';
 import '../../core/widgets.dart';
+import '../notifications/notifications_screen.dart';
 import 'my_trips_screen.dart' show joinWithCode, splitTrips;
 
 class DashboardScreen extends ConsumerWidget {
@@ -54,6 +55,15 @@ class DashboardScreen extends ConsumerWidget {
                         style: context.texts.bodySmall?.copyWith(color: palette.muted, fontWeight: FontWeight.w500)),
                   ]),
                 ),
+                Container(
+                  decoration: BoxDecoration(
+                    color: palette.surface,
+                    shape: BoxShape.circle,
+                    border: Border.all(color: palette.line, width: 0.85),
+                  ),
+                  child: const NotificationBell(),
+                ),
+                const SizedBox(width: 6),
                 Container(
                   decoration: BoxDecoration(
                     color: palette.surface,

@@ -164,6 +164,34 @@ class ProfileScreen extends ConsumerWidget {
                 ),
                 const Divider(height: 1),
                 _SettingsRow(
+                  icon: Icons.mail_outline,
+                  title: 'Trip invitations',
+                  subtitle: 'Hosts who invited you to their trip',
+                  onTap: () => context.push('/profile/invitations'),
+                ),
+                const Divider(height: 1),
+                _SettingsRow(
+                  icon: Icons.notifications_none_rounded,
+                  title: 'Notifications',
+                  subtitle: 'Requests, expenses, votes and albums',
+                  onTap: () => context.push('/notifications'),
+                ),
+                const Divider(height: 1),
+                _SettingsRow(
+                  icon: Icons.shield_outlined,
+                  title: 'Safety centre',
+                  subtitle: 'Emergency contacts, check-ins, helplines',
+                  onTap: () => context.push('/safety'),
+                ),
+                const Divider(height: 1),
+                _SettingsRow(
+                  icon: Icons.place_outlined,
+                  title: 'Nearby essentials',
+                  subtitle: 'Food, ATMs, pharmacies and hospitals around you',
+                  onTap: () => context.push('/nearby'),
+                ),
+                const Divider(height: 1),
+                _SettingsRow(
                   icon: Icons.palette_outlined,
                   title: 'Appearance',
                   subtitle: themeLabel,
@@ -378,6 +406,86 @@ class MyRequestsScreen extends ConsumerWidget {
             );
           },
         ),
+      ),
+    );
+  }
+}
+
+class InvitationsScreen extends ConsumerWidget {
+  const InvitationsScreen({super.key});
+
+  Future<void> _answer(BuildContext context, WidgetRef ref, Json inv, bool accept) async {
+    try {
+      await ref.read(apiProvider).post('/invitations/${inv['id']}/${accept ? 'accept' : 'decline'}');
+      ref.invalidate(invitationsProvider);
+      ref.invalidate(myTripsProvider);
+      if (!context.mounted) return;
+      if (accept) {
+        toast(context, 'You joined ${(inv['trip'] as Map)['title']}');
+        context.push('/trip/${(inv['trip'] as Map)['id']}');
+      }
+    } catch (e) {
+      if (context.mounted) toast(context, e.toString(), error: true);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final invitations = ref.watch(invitationsProvider);
+    return Scaffold(
+      appBar: AppBar(leading: const SafarBackButton(fallback: '/profile'), title: const Text('Trip invitations')),
+      body: AsyncView(
+        value: invitations,
+        onRetry: () => ref.invalidate(invitationsProvider),
+        builder: (list) {
+          if (list.isEmpty) {
+            return const SafarEmpty(
+              icon: Icons.mail_outline,
+              title: 'No invitations yet',
+              message: 'Turn on "Let travellers going the same way find me" in a trip\'s settings to get matched.',
+            );
+          }
+          return RefreshIndicator(
+            onRefresh: () async => ref.invalidate(invitationsProvider),
+            child: ListView.separated(
+              padding: const EdgeInsets.fromLTRB(18, 8, 18, 32),
+              itemCount: list.length,
+              separatorBuilder: (_, __) => const SizedBox(height: 12),
+              itemBuilder: (context, i) {
+                final inv = list[i];
+                final trip = Json.from(inv['trip'] as Map);
+                final pending = inv['status'] == 'pending';
+                return TripCard(
+                  trip: trip,
+                  onTap: () => pending ? null : context.push('/trip/${trip['id']}'),
+                  footer: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                    Text(
+                      '${(inv['from'] as Map)['name']} invited you'
+                      '${'${inv['message'] ?? ''}'.isEmpty ? '' : ': "${inv['message']}"'}',
+                      style: context.texts.bodySmall,
+                    ),
+                    const SizedBox(height: 10),
+                    if (pending)
+                      Row(children: [
+                        Expanded(
+                          child: OutlinedButton(onPressed: () => _answer(context, ref, inv, false), child: const Text('Decline')),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: FilledButton(onPressed: () => _answer(context, ref, inv, true), child: const Text('Join trip')),
+                        ),
+                      ])
+                    else
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: StatusChip('${inv['status']}', tone: inv['status'] == 'accepted' ? ChipTone.jade : ChipTone.neutral),
+                      ),
+                  ]),
+                );
+              },
+            ),
+          );
+        },
       ),
     );
   }

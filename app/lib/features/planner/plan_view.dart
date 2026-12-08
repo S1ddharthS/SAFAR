@@ -20,10 +20,13 @@ void _openUrl(String url) => launchUrl(Uri.parse(url), mode: LaunchMode.external
 
 /// Read-only view of an AI plan: overview, one screen per day, and a map.
 class PlanView extends StatefulWidget {
-  const PlanView({super.key, required this.plan, this.bottomPadding = 100});
+  const PlanView({super.key, required this.plan, this.bottomPadding = 100, this.dayHeader});
 
   final Json plan;
   final double bottomPadding;
+
+  /// Optional extra widget under each day's title (weather, rain plan…).
+  final Widget Function(Json day)? dayHeader;
 
   @override
   State<PlanView> createState() => _PlanViewState();
@@ -43,7 +46,7 @@ class _PlanViewState extends State<PlanView> {
     } else if (_tab == mapIndex) {
       body = PlanMap(days: days);
     } else {
-      body = _DayTimeline(day: days[_tab - 1], currency: '${widget.plan['currency'] ?? 'INR'}');
+      body = _DayTimeline(day: days[_tab - 1], currency: '${widget.plan['currency'] ?? 'INR'}', header: widget.dayHeader);
     }
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       SafarSegmentedBar<int>(
@@ -268,9 +271,10 @@ class _Bullet extends StatelessWidget {
 }
 
 class _DayTimeline extends StatelessWidget {
-  const _DayTimeline({required this.day, required this.currency});
+  const _DayTimeline({required this.day, required this.currency, this.header});
   final Json day;
   final String currency;
+  final Widget Function(Json day)? header;
 
   @override
   Widget build(BuildContext context) {
@@ -285,6 +289,7 @@ class _DayTimeline extends StatelessWidget {
         const SizedBox(height: 6),
         StatusChip('Night in ${day['base']}', icon: Icons.nights_stay_outlined),
       ],
+      if (header != null) ...[const SizedBox(height: 10), header!(day)],
       const SizedBox(height: 18),
       for (var i = 0; i < items.length; i++)
         IntrinsicHeight(

@@ -9,8 +9,16 @@ import '../features/explore/explore_screen.dart';
 import '../features/home/app_shell.dart';
 import '../features/home/dashboard_screen.dart';
 import '../features/home/my_trips_screen.dart';
+import '../features/nearby/nearby_screen.dart';
+import '../features/notifications/notifications_screen.dart';
 import '../features/planner/planner_screen.dart';
 import '../features/profile/profile_screen.dart';
+import '../features/safety/safety_screen.dart';
+import '../features/trip/assistant_screen.dart';
+import '../features/trip/chat_screen.dart';
+import '../features/trip/checklist_screen.dart';
+import '../features/trip/expenses_screen.dart';
+import '../features/trip/proposals_screen.dart';
 import '../features/trip/trip_screen.dart';
 import '../features/trip/trip_sections.dart';
 import 'session.dart';
@@ -66,11 +74,22 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
       full('/profile/edit', (_) => const EditProfileScreen()),
       full('/profile/requests', (_) => const MyRequestsScreen()),
+      full('/profile/invitations', (_) => const InvitationsScreen()),
+      full('/notifications', (_) => const NotificationsScreen()),
+      full('/safety', (_) => const SafetyScreen()),
+      full('/nearby', (_) => const NearbyScreen()),
       full('/trip/:id', (s) => TripScreen(tripId: s.pathParameters['id']!)),
       full('/trip/:id/plan', (s) => TripPlanScreen(tripId: s.pathParameters['id']!)),
       full('/trip/:id/people', (s) => TripPeopleScreen(tripId: s.pathParameters['id']!)),
       full('/trip/:id/photos', (s) => TripPhotosScreen(tripId: s.pathParameters['id']!)),
       full('/trip/:id/albums', (s) => TripAlbumsScreen(tripId: s.pathParameters['id']!)),
+      full('/trip/:id/expenses', (s) => ExpensesScreen(tripId: s.pathParameters['id']!)),
+      full('/trip/:id/checklist', (s) => ChecklistScreen(tripId: s.pathParameters['id']!)),
+      full('/trip/:id/chat', (s) => ChatScreen(tripId: s.pathParameters['id']!)),
+      full('/trip/:id/proposals', (s) => ProposalsScreen(tripId: s.pathParameters['id']!)),
+      full('/trip/:id/assistant', (s) => AssistantScreen(tripId: s.pathParameters['id']!)),
+      full('/trip/:id/safety', (s) => SafetyScreen(tripId: s.pathParameters['id']!)),
+      full('/trip/:id/nearby', (s) => NearbyScreen(tripId: s.pathParameters['id']!)),
       full('/album/:id', (s) => AlbumScreen(albumId: s.pathParameters['id']!)),
     ],
   );

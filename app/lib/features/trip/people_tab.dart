@@ -25,6 +25,24 @@ class PeopleTab extends ConsumerWidget {
     }
   }
 
+  Future<void> _invite(BuildContext context, WidgetRef ref, Json match) async {
+    final host = Json.from((match['host'] as Map?) ?? const {});
+    final message = await askText(
+      context,
+      title: 'Invite ${host['name'] ?? 'them'}',
+      subtitle: 'They\'ll get a notification and can join ${trip['title']} with one tap.',
+      hint: 'Hi! We\'re in ${trip['destination']} the same days, want to join us?',
+      action: 'Send invite',
+    );
+    if (message == null || !context.mounted) return;
+    try {
+      await ref.read(apiProvider).post('/trips/$_id/invitations', data: {'user_id': match['host_id'] ?? host['id'], 'message': message});
+      if (context.mounted) toast(context, 'Invite sent to ${host['name']}');
+    } catch (e) {
+      if (context.mounted) toast(context, e.toString(), error: true);
+    }
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final palette = context.safar;
@@ -142,7 +160,7 @@ class PeopleTab extends ConsumerWidget {
           const SizedBox(height: 22),
           const SectionHeader(eyebrow: 'Matches', title: 'Travellers going your way'),
           Text(
-            'Open trips to ${trip['destination']} on overlapping dates. Meet up, share a cab, or join them.',
+            'Trips to ${trip['destination']} on overlapping dates. Join an open trip, or invite them to yours.',
             style: context.texts.bodySmall,
           ),
           const SizedBox(height: 12),
@@ -165,12 +183,22 @@ class PeopleTab extends ConsumerWidget {
                         padding: const EdgeInsets.only(bottom: 12),
                         child: TripCard(
                           trip: m,
-                          onTap: () => context.push('/trip/${m['id']}'),
-                          footer: Wrap(spacing: 6, runSpacing: 6, children: [
-                            if ((m['overlap_days'] as int? ?? 0) > 0)
-                              StatusChip('${m['overlap_days']} days overlap', tone: ChipTone.ember, icon: Icons.event_available),
-                            for (final s in (m['shared_interests'] as List? ?? const []))
-                              StatusChip('$s', tone: ChipTone.jade, icon: Icons.favorite_border),
+                          onTap: () => m['joinable'] == false
+                              ? toast(context, 'This traveller keeps their trip private. Invite them to yours instead.')
+                              : context.push('/trip/${m['id']}'),
+                          footer: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                            Wrap(spacing: 6, runSpacing: 6, children: [
+                              if ((m['overlap_days'] as int? ?? 0) > 0)
+                                StatusChip('${m['overlap_days']} days overlap', tone: ChipTone.ember, icon: Icons.event_available),
+                              for (final s in (m['shared_interests'] as List? ?? const []))
+                                StatusChip('$s', tone: ChipTone.jade, icon: Icons.favorite_border),
+                            ]),
+                            const SizedBox(height: 10),
+                            OutlinedButton.icon(
+                              onPressed: () => _invite(context, ref, m),
+                              icon: const Icon(Icons.person_add_alt_1_outlined, size: 17),
+                              label: Text('Invite ${'${(m['host'] as Map?)?['name'] ?? 'host'}'.split(' ').first} to my trip'),
+                            ),
                           ]),
                         ),
                       ),
