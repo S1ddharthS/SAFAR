@@ -1,47 +1,77 @@
-import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../features/album/album_screen.dart';
 import '../features/auth/login_screen.dart';
-import '../features/home/home_shell.dart';
+import '../features/auth/welcome_screen.dart';
+import '../features/explore/explore_screen.dart';
+import '../features/home/app_shell.dart';
+import '../features/home/dashboard_screen.dart';
+import '../features/home/my_trips_screen.dart';
 import '../features/planner/planner_screen.dart';
+import '../features/profile/profile_screen.dart';
 import '../features/trip/trip_screen.dart';
+import '../features/trip/trip_sections.dart';
 import 'session.dart';
 
 class _AuthRefresh extends ChangeNotifier {
   void ping() => notifyListeners();
 }
 
+final _rootKey = GlobalKey<NavigatorState>(debugLabel: 'root');
+
+const _publicPaths = {'/welcome', '/login', '/register'};
+
 final routerProvider = Provider<GoRouter>((ref) {
   final refresh = _AuthRefresh();
   ref.listen(sessionProvider, (prev, next) {
     if (prev?.signedIn != next.signedIn) refresh.ping();
   });
+  ref.listen(onboardingSeenProvider, (_, __) => refresh.ping());
   ref.onDispose(refresh.dispose);
 
+  GoRoute full(String path, Widget Function(GoRouterState s) build) =>
+      GoRoute(path: path, parentNavigatorKey: _rootKey, builder: (_, s) => build(s));
+
   return GoRouter(
-    initialLocation: '/',
+    navigatorKey: _rootKey,
+    initialLocation: '/home',
     refreshListenable: refresh,
     redirect: (context, state) {
       final signedIn = ref.read(sessionProvider).signedIn;
-      final atLogin = state.matchedLocation == '/login';
-      if (!signedIn && !atLogin) return '/login';
-      if (signedIn && atLogin) return '/';
+      final seen = ref.read(onboardingSeenProvider);
+      final loc = state.matchedLocation;
+      final public = _publicPaths.contains(loc);
+      if (!signedIn) {
+        if (public) return null;
+        return seen ? '/login' : '/welcome';
+      }
+      if (public) return '/home';
       return null;
     },
     routes: [
+      GoRoute(path: '/welcome', builder: (_, __) => const WelcomeScreen()),
       GoRoute(path: '/login', builder: (_, __) => const LoginScreen()),
-      GoRoute(path: '/', builder: (_, __) => const HomeShell()),
-      GoRoute(path: '/plan', builder: (_, __) => const PlannerScreen()),
-      GoRoute(
-        path: '/trip/:id',
-        builder: (_, state) => TripScreen(tripId: state.pathParameters['id']!),
+      GoRoute(path: '/register', builder: (_, __) => const RegisterScreen()),
+      StatefulShellRoute.indexedStack(
+        builder: (_, __, shell) => AppShell(shell: shell),
+        branches: [
+          StatefulShellBranch(routes: [GoRoute(path: '/home', builder: (_, __) => const DashboardScreen())]),
+          StatefulShellBranch(routes: [GoRoute(path: '/explore', builder: (_, __) => const ExploreScreen())]),
+          StatefulShellBranch(routes: [GoRoute(path: '/plan', builder: (_, __) => const PlannerScreen())]),
+          StatefulShellBranch(routes: [GoRoute(path: '/trips', builder: (_, __) => const MyTripsScreen())]),
+          StatefulShellBranch(routes: [GoRoute(path: '/profile', builder: (_, __) => const ProfileScreen())]),
+        ],
       ),
-      GoRoute(
-        path: '/album/:id',
-        builder: (_, state) => AlbumScreen(albumId: state.pathParameters['id']!),
-      ),
+      full('/profile/edit', (_) => const EditProfileScreen()),
+      full('/profile/requests', (_) => const MyRequestsScreen()),
+      full('/trip/:id', (s) => TripScreen(tripId: s.pathParameters['id']!)),
+      full('/trip/:id/plan', (s) => TripPlanScreen(tripId: s.pathParameters['id']!)),
+      full('/trip/:id/people', (s) => TripPeopleScreen(tripId: s.pathParameters['id']!)),
+      full('/trip/:id/photos', (s) => TripPhotosScreen(tripId: s.pathParameters['id']!)),
+      full('/trip/:id/albums', (s) => TripAlbumsScreen(tripId: s.pathParameters['id']!)),
+      full('/album/:id', (s) => AlbumScreen(albumId: s.pathParameters['id']!)),
     ],
   );
 });

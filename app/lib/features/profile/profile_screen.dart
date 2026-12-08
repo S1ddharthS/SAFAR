@@ -7,20 +7,243 @@ import '../../core/data.dart';
 import '../../core/session.dart';
 import '../../core/theme.dart';
 import '../../core/widgets.dart';
+import '../auth/login_screen.dart' show ServerButton;
 
 const kInterestOptions = [
   'nature', 'food', 'beaches', 'mountains', 'trekking', 'adventure', 'culture', 'history',
   'photography', 'nightlife', 'cafes', 'shopping', 'wildlife', 'spiritual', 'road trips', 'relaxation',
 ];
 
-class ProfileScreen extends ConsumerStatefulWidget {
+class ProfileScreen extends ConsumerWidget {
   const ProfileScreen({super.key});
 
+  Future<void> _logout(BuildContext context, WidgetRef ref) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('Sign out?'),
+        content: const Text('Your session ends on this device. Your trips and photos stay safe.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Stay')),
+          FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Sign out')),
+        ],
+      ),
+    );
+    if (ok == true) await ref.read(sessionProvider.notifier).logout();
+  }
+
+  Future<void> _pickTheme(BuildContext context, WidgetRef ref) async {
+    final current = ref.read(themeModeProvider);
+    final mode = await showSafarSheet<ThemeMode>(
+      context,
+      builder: (context) => Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        const SafarSheetHeader(title: 'Appearance'),
+        for (final (m, label, icon) in [
+          (ThemeMode.system, 'Match my phone', Icons.brightness_auto_outlined),
+          (ThemeMode.light, 'Light', Icons.light_mode_outlined),
+          (ThemeMode.dark, 'Dark', Icons.dark_mode_outlined),
+        ])
+          ListTile(
+            leading: Icon(icon),
+            title: Text(label),
+            trailing: m == current ? Icon(Icons.check, color: context.safar.ember) : null,
+            onTap: () => Navigator.pop(context, m),
+          ),
+      ]),
+    );
+    if (mode != null) await ref.read(themeModeProvider.notifier).set(mode);
+  }
+
   @override
-  ConsumerState<ProfileScreen> createState() => _ProfileScreenState();
+  Widget build(BuildContext context, WidgetRef ref) {
+    final palette = context.safar;
+    final session = ref.watch(sessionProvider);
+    final user = session.user ?? const {};
+    final interests = ((user['interests'] as List?) ?? const []).map((e) => '$e').toList();
+    final trips = ref.watch(myTripsProvider).valueOrNull ?? const [];
+    final requests = ref.watch(myRequestsProvider).valueOrNull;
+    final sent = (requests?['sent'] as List?)?.length ?? 0;
+    final health = ref.watch(healthProvider);
+    final themeLabel = switch (ref.watch(themeModeProvider)) {
+      ThemeMode.system => 'Match my phone',
+      ThemeMode.light => 'Light',
+      ThemeMode.dark => 'Dark',
+    };
+
+    return Scaffold(
+      appBar: AppBar(title: const Text('Profile'), actions: [
+        IconButton(tooltip: 'Edit profile', onPressed: () => context.push('/profile/edit'), icon: const Icon(Icons.edit_outlined)),
+        const SizedBox(width: 4),
+      ]),
+      body: RefreshIndicator(
+        onRefresh: () async {
+          ref.invalidate(myTripsProvider);
+          ref.invalidate(myRequestsProvider);
+          ref.invalidate(healthProvider);
+        },
+        child: ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: const EdgeInsets.fromLTRB(18, 8, 18, 32),
+          children: [
+            SafarCard(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Row(children: [
+                  SafarAvatar(name: session.userName, size: 62, highlight: true),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text(session.userName, style: context.texts.headlineSmall),
+                      const SizedBox(height: 2),
+                      Text('${user['email'] ?? ''}', style: context.texts.bodySmall),
+                      if ('${user['home_city'] ?? ''}'.isNotEmpty) ...[
+                        const SizedBox(height: 6),
+                        StatusChip('${user['home_city']}', icon: Icons.place_outlined),
+                      ],
+                    ]),
+                  ),
+                ]),
+                if ('${user['bio'] ?? ''}'.isNotEmpty) ...[
+                  const Divider(height: 26),
+                  Text('${user['bio']}', style: context.texts.bodyMedium?.copyWith(color: palette.muted)),
+                ],
+              ]),
+            ),
+            const SizedBox(height: 12),
+            Row(children: [
+              Expanded(
+                child: StatTile(label: 'Trips', value: '${trips.length}', icon: Icons.luggage_outlined, onTap: () => context.go('/trips')),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: StatTile(
+                  label: 'Hosting',
+                  value: '${trips.where((t) => t['my_role'] == 'owner').length}',
+                  icon: Icons.star_outline,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: StatTile(
+                  label: 'Requests',
+                  value: '$sent',
+                  icon: Icons.waving_hand_outlined,
+                  onTap: () => context.push('/profile/requests'),
+                ),
+              ),
+            ]),
+            const SizedBox(height: 22),
+            SectionHeader(eyebrow: 'Travel style', title: 'Interests', action: 'Edit', onAction: () => context.push('/profile/edit')),
+            if (interests.isEmpty)
+              SafarActionTile(
+                icon: Icons.favorite_border,
+                label: 'Add your interests',
+                caption: 'Used to match you with travellers and personalise AI plans',
+                onTap: () => context.push('/profile/edit'),
+              )
+            else
+              Wrap(spacing: 6, runSpacing: 6, children: [
+                for (final i in interests) StatusChip(i, tone: ChipTone.ember),
+              ]),
+            const SizedBox(height: 22),
+            const SectionHeader(eyebrow: 'Account', title: 'Settings'),
+            SafarCard(
+              padding: EdgeInsets.zero,
+              child: Column(children: [
+                _SettingsRow(
+                  icon: Icons.person_outline,
+                  title: 'Edit profile',
+                  subtitle: 'Name, home city, bio and interests',
+                  onTap: () => context.push('/profile/edit'),
+                ),
+                const Divider(height: 1),
+                _SettingsRow(
+                  icon: Icons.waving_hand_outlined,
+                  title: 'My join requests',
+                  subtitle: 'Trips you asked to join',
+                  onTap: () => context.push('/profile/requests'),
+                ),
+                const Divider(height: 1),
+                _SettingsRow(
+                  icon: Icons.palette_outlined,
+                  title: 'Appearance',
+                  subtitle: themeLabel,
+                  onTap: () => _pickTheme(context, ref),
+                ),
+                const Divider(height: 1),
+                _SettingsRow(
+                  icon: Icons.logout,
+                  title: 'Sign out',
+                  subtitle: 'End your session on this device',
+                  onTap: () => _logout(context, ref),
+                ),
+              ]),
+            ),
+            const SizedBox(height: 22),
+            SectionHeader(eyebrow: 'Status', title: 'Server & AI'),
+            SafarCard(
+              padding: const EdgeInsets.all(14),
+              radius: 18,
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Row(children: [
+                  Expanded(child: Text(session.serverUrl, style: context.texts.bodySmall)),
+                  const ServerButton(),
+                ]),
+                health.when(
+                  loading: () => const LinearProgressIndicator(),
+                  error: (_, __) => const InfoBanner(
+                    text: 'Server not reachable. Check the address and that the backend is running.',
+                    icon: Icons.cloud_off_outlined,
+                    tone: ChipTone.rose,
+                  ),
+                  data: (h) {
+                    final ai = Json.from(h['ai'] as Map);
+                    final vision = Json.from(h['vision'] as Map);
+                    return Wrap(spacing: 6, runSpacing: 6, children: [
+                      StatusChip(ai['gemini'] == true ? 'Gemini · ${ai['gemini_model']}' : 'Gemini · no key',
+                          icon: Icons.auto_awesome, tone: ai['gemini'] == true ? ChipTone.jade : ChipTone.ember),
+                      StatusChip(ai['ollama'] == true ? 'Ollama · on' : 'Ollama · off',
+                          icon: Icons.computer, tone: ai['ollama'] == true ? ChipTone.jade : ChipTone.neutral),
+                      StatusChip(vision['loaded'] == true ? 'Photo AI · ${vision['device']}' : 'Photo AI · loading',
+                          icon: Icons.memory, tone: vision['loaded'] == true ? ChipTone.jade : ChipTone.neutral),
+                    ]);
+                  },
+                ),
+              ]),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
-class _ProfileScreenState extends ConsumerState<ProfileScreen> {
+class _SettingsRow extends StatelessWidget {
+  const _SettingsRow({required this.icon, required this.title, required this.subtitle, required this.onTap});
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => ListTile(
+        leading: Icon(icon),
+        title: Text(title, style: context.texts.titleSmall),
+        subtitle: Text(subtitle, style: context.texts.bodySmall),
+        trailing: const Icon(Icons.chevron_right, size: 18),
+        onTap: onTap,
+      );
+}
+
+// ---------------------------------------------------------------- edit profile
+
+class EditProfileScreen extends ConsumerStatefulWidget {
+  const EditProfileScreen({super.key});
+
+  @override
+  ConsumerState<EditProfileScreen> createState() => _EditProfileScreenState();
+}
+
+class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
   late final TextEditingController _name;
   late final TextEditingController _bio;
   late final TextEditingController _city;
@@ -49,13 +272,16 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     setState(() => _saving = true);
     try {
       final user = await ref.read(apiProvider).patch('/me', data: {
-        'name': _name.text,
-        'bio': _bio.text,
-        'home_city': _city.text,
+        'name': _name.text.trim(),
+        'bio': _bio.text.trim(),
+        'home_city': _city.text.trim(),
         'interests': _interests.toList(),
       });
       await ref.read(sessionProvider.notifier).updateUser(Map<String, dynamic>.from(user as Map));
-      if (mounted) toast(context, 'Profile saved');
+      if (mounted) {
+        toast(context, 'Profile saved');
+        context.pop();
+      }
     } catch (e) {
       if (mounted) toast(context, e.toString(), error: true);
     } finally {
@@ -65,39 +291,26 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final session = ref.watch(sessionProvider);
-    final requests = ref.watch(myRequestsProvider);
-    final health = ref.watch(healthProvider);
     return Scaffold(
-      appBar: AppBar(title: const Text('Profile'), actions: [
-        IconButton(
-          tooltip: 'Sign out',
-          icon: const Icon(Icons.logout),
-          onPressed: () => ref.read(sessionProvider.notifier).logout(),
-        ),
-      ]),
-      body: ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 40), children: [
-        Row(children: [
-          Avatar(session.userName, radius: 30),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(session.userName, style: displayFont(size: 22)),
-              Text('${session.user?['email'] ?? ''}', style: const TextStyle(color: SafarColors.muted)),
-            ]),
-          ),
-        ]),
-        const SizedBox(height: 18),
-        TextField(controller: _name, decoration: const InputDecoration(labelText: 'Name')),
+      appBar: AppBar(title: const Text('Edit profile')),
+      body: ListView(padding: const EdgeInsets.fromLTRB(18, 8, 18, 32), children: [
+        const Eyebrow('About you'),
         const SizedBox(height: 10),
-        TextField(controller: _city, decoration: const InputDecoration(labelText: 'Home city')),
-        const SizedBox(height: 10),
+        TextField(controller: _name, textCapitalization: TextCapitalization.words, decoration: const InputDecoration(labelText: 'Name')),
+        const SizedBox(height: 12),
+        TextField(controller: _city, textCapitalization: TextCapitalization.words, decoration: const InputDecoration(labelText: 'Home city')),
+        const SizedBox(height: 12),
         TextField(
           controller: _bio,
           maxLines: 3,
-          decoration: const InputDecoration(labelText: 'About you (shown to people you travel with)'),
+          textCapitalization: TextCapitalization.sentences,
+          decoration: const InputDecoration(labelText: 'Bio', hintText: 'Shown to hosts and people you travel with'),
         ),
-        const SectionTitle('Travel interests'),
+        const SizedBox(height: 24),
+        const Eyebrow('Interests'),
+        const SizedBox(height: 4),
+        Text('Used to match you with travellers and personalise AI plans.', style: context.texts.bodySmall),
+        const SizedBox(height: 12),
         Wrap(spacing: 8, runSpacing: 8, children: [
           for (final i in kInterestOptions)
             FilterChip(
@@ -106,62 +319,66 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
               onSelected: (on) => setState(() => on ? _interests.add(i) : _interests.remove(i)),
             ),
         ]),
-        const SizedBox(height: 16),
-        FilledButton(onPressed: _saving ? null : _save, child: Text(_saving ? 'Saving…' : 'Save profile')),
-        const SectionTitle('My join requests'),
-        requests.when(
-          loading: () => const LinearProgressIndicator(),
-          error: (e, _) => Text(e.toString()),
-          data: (data) {
-            final sent = (data['sent'] as List).cast<Map>();
+      ]),
+      bottomNavigationBar: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(18, 8, 18, 12),
+          child: FilledButton(onPressed: _saving ? null : _save, child: Text(_saving ? 'Saving…' : 'Save profile')),
+        ),
+      ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------- my requests
+
+class MyRequestsScreen extends ConsumerWidget {
+  const MyRequestsScreen({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final requests = ref.watch(myRequestsProvider);
+    return Scaffold(
+      appBar: AppBar(title: const Text('My join requests')),
+      body: RefreshIndicator(
+        onRefresh: () => ref.refresh(myRequestsProvider.future),
+        child: AsyncView(
+          value: requests,
+          onRetry: () => ref.invalidate(myRequestsProvider),
+          builder: (data) {
+            final sent = ((data['sent'] as List?) ?? const []).map((e) => Json.from(e as Map)).toList();
             if (sent.isEmpty) {
-              return const Text('You haven\'t asked to join any trips yet. Check Explore!',
-                  style: TextStyle(color: SafarColors.muted));
+              return ListView(children: [
+                SafarEmpty(
+                  icon: Icons.waving_hand_outlined,
+                  title: 'No requests yet',
+                  message: 'Find an open trip on Explore and ask the host to join.',
+                  action: FilledButton(onPressed: () => context.go('/explore'), child: const Text('Explore open trips')),
+                ),
+              ]);
             }
-            return Column(children: [
-              for (final r in sent)
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: const Icon(Icons.travel_explore),
-                  title: Text('${r['trip_title']}'),
-                  subtitle: Text(r['message'] == '' ? 'No message' : '${r['message']}',
-                      maxLines: 1, overflow: TextOverflow.ellipsis),
-                  trailing: Pill(
-                    '${r['status']}',
-                    color: r['status'] == 'approved'
-                        ? SafarColors.teal
-                        : r['status'] == 'declined'
-                            ? Colors.red
-                            : Colors.indigo,
+            return ListView.separated(
+              padding: const EdgeInsets.fromLTRB(18, 8, 18, 32),
+              itemCount: sent.length,
+              separatorBuilder: (_, __) => const SizedBox(height: 10),
+              itemBuilder: (context, i) {
+                final r = sent[i];
+                final status = '${r['status']}';
+                return SafarActionTile(
+                  icon: Icons.travel_explore,
+                  label: '${r['trip_title']}',
+                  caption: '${r['message']}'.isEmpty ? 'No message' : '"${r['message']}"',
+                  trailing: StatusChip(
+                    status,
+                    tone: status == 'approved' ? ChipTone.jade : (status == 'declined' ? ChipTone.rose : ChipTone.neutral),
                   ),
                   onTap: () => context.push('/trip/${r['trip_id']}'),
-                ),
-            ]);
+                );
+              },
+            );
           },
         ),
-        const SectionTitle('Server & AI'),
-        Text('Server: ${session.serverUrl}', style: const TextStyle(color: SafarColors.muted)),
-        const SizedBox(height: 6),
-        health.when(
-          loading: () => const SizedBox.shrink(),
-          error: (e, _) => Text('Server not reachable', style: TextStyle(color: Colors.red.shade700)),
-          data: (h) {
-            final ai = Map<String, dynamic>.from(h['ai'] as Map);
-            final vision = Map<String, dynamic>.from(h['vision'] as Map);
-            return Wrap(spacing: 6, runSpacing: 6, children: [
-              Pill(ai['gemini'] == true ? 'Gemini: ${ai['gemini_model']}' : 'Gemini: no key',
-                  icon: Icons.auto_awesome, color: ai['gemini'] == true ? SafarColors.teal : Colors.orange),
-              Pill(ai['ollama'] == true ? 'Ollama: on' : 'Ollama: off',
-                  icon: Icons.computer, color: ai['ollama'] == true ? SafarColors.teal : SafarColors.muted),
-              Pill(
-                vision['loaded'] == true ? 'Photo AI: ${vision['device']}' : 'Photo AI: loading/off',
-                icon: Icons.memory,
-                color: vision['loaded'] == true ? SafarColors.teal : SafarColors.muted,
-              ),
-            ]);
-          },
-        ),
-      ]),
+      ),
     );
   }
 }

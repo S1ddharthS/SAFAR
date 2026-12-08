@@ -6,11 +6,8 @@ import 'package:latlong2/latlong.dart';
 
 import '../../core/api.dart';
 import '../../core/data.dart';
-import '../../core/theme.dart';
 import '../../core/widgets.dart';
 import 'album_pdf.dart';
-
-const _paper = Color(0xFFFAF6EF);
 
 class AlbumScreen extends ConsumerStatefulWidget {
   const AlbumScreen({super.key, required this.albumId});
@@ -38,14 +35,13 @@ class _AlbumScreenState extends ConsumerState<AlbumScreen> {
   Widget build(BuildContext context) {
     final data = ref.watch(albumProvider(widget.albumId));
     return Scaffold(
-      backgroundColor: _paper,
-      body: AsyncBody(
+      body: AsyncView(
         value: data,
         onRetry: () => ref.invalidate(albumProvider(widget.albumId)),
-        data: (res) {
+        builder: (res) {
           final album = res['album'] == null ? null : Json.from(res['album'] as Map);
           if (album == null) {
-            return EmptyState(icon: Icons.hourglass_top, title: 'Album not ready', message: '${res['stage']}');
+            return SafarEmpty(icon: Icons.hourglass_top, title: 'Album not ready', message: '${res['stage']}');
           }
           final chapters = ((album['chapters'] as List?) ?? const []).map((e) => Json.from(e as Map)).toList();
           final cover = album['cover'] as Map?;
@@ -53,8 +49,9 @@ class _AlbumScreenState extends ConsumerState<AlbumScreen> {
             SliverAppBar(
               pinned: true,
               expandedHeight: MediaQuery.sizeOf(context).height * 0.62,
-              backgroundColor: SafarColors.ink,
+              backgroundColor: const Color(0xFF12110E),
               foregroundColor: Colors.white,
+              leading: const SafarBackButton(),
               actions: [
                 IconButton(
                   tooltip: 'Share as PDF',
@@ -85,7 +82,8 @@ class _AlbumScreenState extends ConsumerState<AlbumScreen> {
                       Text('${album['destination'] ?? ''}'.toUpperCase(),
                           style: const TextStyle(color: Colors.white70, letterSpacing: 3, fontSize: 12, fontWeight: FontWeight.w600)),
                       const SizedBox(height: 8),
-                      Text('${album['title']}', style: displayFont(size: 38, color: Colors.white)),
+                      Text('${album['title']}',
+                          style: const TextStyle(fontFamily: kSerif, fontSize: 36, height: 1.15, fontWeight: FontWeight.w600, color: Colors.white)),
                       const SizedBox(height: 8),
                       Text('${album['subtitle']}', style: const TextStyle(color: Colors.white70, fontSize: 15)),
                     ]),
@@ -98,7 +96,7 @@ class _AlbumScreenState extends ConsumerState<AlbumScreen> {
                 padding: const EdgeInsets.fromLTRB(28, 32, 28, 8),
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Text('${album['intro']}',
-                      style: displayFont(size: 19, weight: FontWeight.w400).copyWith(height: 1.6, fontStyle: FontStyle.italic)),
+                      style: context.texts.headlineSmall?.copyWith(fontWeight: FontWeight.w400, height: 1.6, fontStyle: FontStyle.italic)),
                   const SizedBox(height: 18),
                   _Stats(stats: Json.from((album['stats'] as Map?) ?? const {}), ai: Json.from((album['ai'] as Map?) ?? const {})),
                 ]),
@@ -110,12 +108,12 @@ class _AlbumScreenState extends ConsumerState<AlbumScreen> {
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(28, 24, 28, 60),
                 child: Column(children: [
-                  const Icon(Icons.favorite, color: SafarColors.coral),
+                  Icon(Icons.favorite, color: context.safar.ember),
                   const SizedBox(height: 8),
                   Text((album['members'] as List? ?? const []).join(' · '),
-                      textAlign: TextAlign.center, style: const TextStyle(color: SafarColors.muted)),
+                      textAlign: TextAlign.center, style: context.texts.bodySmall),
                   const SizedBox(height: 4),
-                  Text('${album['dates'] ?? ''}', style: const TextStyle(color: SafarColors.muted, fontSize: 12)),
+                  Text('${album['dates'] ?? ''}', style: context.texts.labelSmall),
                   const SizedBox(height: 20),
                   FilledButton.icon(
                     onPressed: _exporting ? null : () => _export(album),
@@ -141,12 +139,12 @@ class _Stats extends StatelessWidget {
   Widget build(BuildContext context) {
     final removed = (stats['dropped_blurry'] as int? ?? 0) + (stats['dropped_duplicates'] as int? ?? 0);
     return Wrap(spacing: 6, runSpacing: 6, children: [
-      Pill('${stats['selected']} of ${stats['uploaded']} photos', icon: Icons.photo_library_outlined),
+      StatusChip('${stats['selected']} of ${stats['uploaded']} photos', icon: Icons.photo_library_outlined),
       if (removed > 0)
-        Pill('${stats['dropped_duplicates']} duplicates · ${stats['dropped_blurry']} blurry removed',
-            icon: Icons.cleaning_services_outlined, color: SafarColors.coral),
-      Pill('${stats['contributors']} photographer(s)', icon: Icons.group_outlined, color: Colors.indigo),
-      Pill('Words: ${(ai['writing'] as List? ?? const ['templates']).join(', ')}', icon: Icons.auto_awesome, color: Colors.purple),
+        StatusChip('${stats['dropped_duplicates']} duplicates · ${stats['dropped_blurry']} blurry removed',
+            icon: Icons.cleaning_services_outlined, tone: ChipTone.ember),
+      StatusChip('${stats['contributors']} photographer(s)', icon: Icons.group_outlined, tone: ChipTone.jade),
+      StatusChip('Words: ${(ai['writing'] as List? ?? const ['templates']).join(', ')}', icon: Icons.auto_awesome),
     ]);
   }
 }
@@ -188,12 +186,12 @@ class _Chapter extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(20, 36, 20, 0),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
-          Text('CHAPTER $index', style: const TextStyle(letterSpacing: 3, fontSize: 12, color: SafarColors.coral, fontWeight: FontWeight.w700)),
+          Eyebrow('Chapter $index', color: context.safar.ember),
           const SizedBox(width: 10),
-          const Expanded(child: Divider(color: SafarColors.line)),
+          const Expanded(child: Divider()),
         ]),
         const SizedBox(height: 10),
-        Text('${chapter['title']}', style: displayFont(size: 30)),
+        Text('${chapter['title']}', style: context.texts.displayMedium),
         const SizedBox(height: 6),
         Text(
           [
@@ -201,10 +199,10 @@ class _Chapter extends StatelessWidget {
             if (date != null) DateFormat('EEEE, d MMMM').format(date),
             if ('${chapter['time_range'] ?? ''}'.isNotEmpty) '${chapter['time_range']}',
           ].join('  ·  '),
-          style: const TextStyle(color: SafarColors.muted, fontSize: 13),
+          style: context.texts.bodySmall,
         ),
         const SizedBox(height: 14),
-        Text('${chapter['story']}', style: const TextStyle(fontSize: 16, height: 1.6)),
+        Text('${chapter['story']}', style: context.texts.bodyLarge?.copyWith(height: 1.65)),
         const SizedBox(height: 18),
         for (final r in rows) ...[r, const SizedBox(height: 16)],
       ]),
@@ -248,7 +246,7 @@ class _AlbumPhoto extends StatelessWidget {
           Text('${photo['caption']}',
               maxLines: small ? 3 : 4,
               overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontSize: small ? 11 : 13, color: SafarColors.muted, fontStyle: FontStyle.italic, height: 1.35)),
+              style: TextStyle(fontSize: small ? 11 : 13, color: context.safar.muted, fontStyle: FontStyle.italic, height: 1.35)),
         ],
       ]),
     );
@@ -274,7 +272,7 @@ class _JourneyMap extends StatelessWidget {
         width: 28,
         height: 28,
         child: Container(
-          decoration: BoxDecoration(color: SafarColors.coral, shape: BoxShape.circle, border: Border.all(color: Colors.white, width: 2)),
+          decoration: BoxDecoration(color: context.safar.ember, shape: BoxShape.circle, border: Border.all(color: Colors.white, width: 2)),
           alignment: Alignment.center,
           child: Text('${i + 1}', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 12)),
         ),
@@ -285,10 +283,10 @@ class _JourneyMap extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 36, 20, 0),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text('The journey', style: displayFont(size: 26)),
+        Text('The journey', style: context.texts.displaySmall),
         const SizedBox(height: 12),
         ClipRRect(
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: BorderRadius.circular(22),
           child: SizedBox(
             height: 260,
             child: FlutterMap(
@@ -299,7 +297,7 @@ class _JourneyMap extends StatelessWidget {
                     ),
               children: [
                 TileLayer(urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', userAgentPackageName: 'app.safar.safar'),
-                PolylineLayer(polylines: [Polyline(points: points, color: SafarColors.coral, strokeWidth: 3)]),
+                PolylineLayer(polylines: [Polyline(points: points, color: context.safar.ember, strokeWidth: 3)]),
                 MarkerLayer(markers: markers),
               ],
             ),

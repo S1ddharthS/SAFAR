@@ -6,14 +6,10 @@ import 'package:share_plus/share_plus.dart';
 import '../../core/api.dart';
 import '../../core/data.dart';
 import '../../core/session.dart';
-import '../../core/theme.dart';
 import '../../core/widgets.dart';
 import '../planner/plan_view.dart';
-import 'album_tab.dart';
-import 'people_tab.dart';
-import 'photos_tab.dart';
-import 'plan_tab.dart';
 
+/// Trip workspace: header + segmented sections. Each section links to its own screen.
 class TripScreen extends ConsumerWidget {
   const TripScreen({super.key, required this.tripId});
   final String tripId;
@@ -22,12 +18,13 @@ class TripScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final trip = ref.watch(tripProvider(tripId));
     return trip.when(
-      loading: () => const Scaffold(body: Center(child: CircularProgressIndicator())),
+      skipLoadingOnRefresh: true,
+      loading: () => Scaffold(appBar: AppBar(), body: const SkeletonList(count: 3)),
       error: (e, _) => Scaffold(
         appBar: AppBar(),
-        body: EmptyState(icon: Icons.error_outline, title: 'Trip not available', message: e.toString()),
+        body: SafarErrorView(message: e.toString(), onRetry: () => ref.invalidate(tripProvider(tripId))),
       ),
-      data: (t) => t['my_role'] == null ? _PublicPreview(trip: t) : _MemberView(trip: t),
+      data: (t) => t['my_role'] == null ? _PublicPreview(trip: t) : _Workspace(trip: t),
     );
   }
 }
@@ -35,30 +32,49 @@ class TripScreen extends ConsumerWidget {
 Future<void> shareInvite(BuildContext context, WidgetRef ref, String tripId) async {
   try {
     final res = await ref.read(apiProvider).post('/trips/$tripId/invites') as Map;
-    await Share.share('${res['share_text']}\n\nOpen SAFAR → My trips → Join with code');
+    await Share.share('${res['share_text']}\n\nOpen SAFAR → Trips → Join with code');
   } catch (e) {
     if (context.mounted) toast(context, e.toString(), error: true);
   }
 }
 
-class _MemberView extends ConsumerWidget {
-  const _MemberView({required this.trip});
+enum _Section { overview, plan, people, memories }
+
+class _Workspace extends ConsumerStatefulWidget {
+  const _Workspace({required this.trip});
   final Json trip;
 
-  Future<void> _editSettings(BuildContext context, WidgetRef ref) async {
-    final changed = await showModalBottomSheet<bool>(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
-      builder: (_) => _TripSettingsSheet(trip: trip),
-    );
+  @override
+  ConsumerState<_Workspace> createState() => _WorkspaceState();
+}
+
+class _WorkspaceState extends ConsumerState<_Workspace> {
+  _Section _section = _Section.overview;
+
+  Json get trip => widget.trip;
+  String get id => trip['id'] as String;
+  bool get isOwner => trip['my_role'] == 'owner';
+
+  Future<void> _refresh() async {
+    ref.invalidate(tripProvider(id));
+    ref.invalidate(photosProvider(id));
+    ref.invalidate(albumsProvider(id));
+    ref.invalidate(matchesProvider(id));
+    if (isOwner) ref.invalidate(joinRequestsProvider(id));
+    try {
+      await ref.read(tripProvider(id).future);
+    } catch (_) {}
+  }
+
+  Future<void> _editSettings() async {
+    final changed = await showSafarSheet<bool>(context, builder: (_) => _TripSettingsSheet(trip: trip));
     if (changed == true) {
-      ref.invalidate(tripProvider(trip['id'] as String));
+      ref.invalidate(tripProvider(id));
       ref.invalidate(myTripsProvider);
     }
   }
 
-  Future<void> _leaveOrDelete(BuildContext context, WidgetRef ref, bool isOwner) async {
+  Future<void> _leaveOrDelete() async {
     final ok = await showDialog<bool>(
       context: context,
       builder: (c) => AlertDialog(
@@ -70,113 +86,488 @@ class _MemberView extends ConsumerWidget {
         ],
       ),
     );
-    if (ok != true || !context.mounted) return;
+    if (ok != true || !mounted) return;
     final api = ref.read(apiProvider);
     try {
       if (isOwner) {
-        await api.delete('/trips/${trip['id']}');
+        await api.delete('/trips/$id');
       } else {
-        await api.delete('/trips/${trip['id']}/members/${ref.read(sessionProvider).userId}');
+        await api.delete('/trips/$id/members/${ref.read(sessionProvider).userId}');
       }
       ref.invalidate(myTripsProvider);
-      if (context.mounted) context.go('/');
+      if (mounted) context.go('/trips');
     } catch (e) {
-      if (context.mounted) toast(context, e.toString(), error: true);
+      if (mounted) toast(context, e.toString(), error: true);
     }
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final isOwner = trip['my_role'] == 'owner';
-    final id = trip['id'] as String;
-    return DefaultTabController(
-      length: 4,
-      child: Scaffold(
-        body: NestedScrollView(
-          headerSliverBuilder: (context, _) => [
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: RefreshIndicator(
+        onRefresh: _refresh,
+        child: CustomScrollView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          slivers: [
             SliverAppBar(
               pinned: true,
-              expandedHeight: 210,
-              foregroundColor: Colors.white,
-              backgroundColor: SafarColors.tealDark,
+              leading: const SafarBackButton(),
+              title: Text('${trip['title']}', maxLines: 1, overflow: TextOverflow.ellipsis),
               actions: [
-                IconButton(tooltip: 'Invite friends', icon: const Icon(Icons.person_add_alt_1), onPressed: () => shareInvite(context, ref, id)),
+                IconButton(
+                  tooltip: 'Invite friends',
+                  onPressed: () => shareInvite(context, ref, id),
+                  icon: const Icon(Icons.person_add_alt_1_outlined),
+                ),
                 PopupMenuButton<String>(
-                  onSelected: (v) {
-                    if (v == 'settings') _editSettings(context, ref);
-                    if (v == 'leave') _leaveOrDelete(context, ref, isOwner);
-                  },
+                  onSelected: (v) => v == 'settings' ? _editSettings() : _leaveOrDelete(),
                   itemBuilder: (_) => [
                     if (isOwner) const PopupMenuItem(value: 'settings', child: Text('Trip settings')),
                     PopupMenuItem(value: 'leave', child: Text(isOwner ? 'Delete trip' : 'Leave trip')),
                   ],
                 ),
+                const SizedBox(width: 4),
               ],
-              flexibleSpace: FlexibleSpaceBar(
-                background: _TripHeader(trip: trip),
-              ),
-              bottom: const TabBar(
-                labelColor: Colors.white,
-                unselectedLabelColor: Colors.white70,
-                indicatorColor: SafarColors.coral,
-                tabs: [
-                  Tab(text: 'Plan'),
-                  Tab(text: 'People'),
-                  Tab(text: 'Photos'),
-                  Tab(text: 'Album'),
-                ],
-              ),
+            ),
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(18, 4, 18, 36),
+              sliver: SliverList.list(children: [
+                _HeaderBanner(trip: trip),
+                const SizedBox(height: 14),
+                SafarSegmentedBar<_Section>(
+                  selected: _section,
+                  onSelected: (s) => setState(() => _section = s),
+                  items: const [
+                    SafarTabItem(value: _Section.overview, label: 'Overview', icon: Icons.dashboard_outlined),
+                    SafarTabItem(value: _Section.plan, label: 'Plan', icon: Icons.calendar_month_outlined),
+                    SafarTabItem(value: _Section.people, label: 'People', icon: Icons.group_outlined),
+                    SafarTabItem(value: _Section.memories, label: 'Memories', icon: Icons.auto_stories_outlined),
+                  ],
+                ),
+                const SizedBox(height: 18),
+                AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 200),
+                  child: KeyedSubtree(
+                    key: ValueKey(_section),
+                    child: switch (_section) {
+                      _Section.overview => _OverviewSection(trip: trip, onSection: (s) => setState(() => _section = s)),
+                      _Section.plan => _PlanSection(trip: trip),
+                      _Section.people => _PeopleSection(trip: trip),
+                      _Section.memories => _MemoriesSection(trip: trip),
+                    },
+                  ),
+                ),
+              ]),
             ),
           ],
-          body: TabBarView(children: [
-            PlanTab(trip: trip),
-            PeopleTab(trip: trip),
-            PhotosTab(trip: trip),
-            AlbumTab(trip: trip),
-          ]),
         ),
       ),
     );
   }
 }
 
-class _TripHeader extends StatelessWidget {
-  const _TripHeader({required this.trip});
+class _HeaderBanner extends StatelessWidget {
+  const _HeaderBanner({required this.trip});
   final Json trip;
 
   @override
   Widget build(BuildContext context) {
-    final cover = trip['cover_url'] as String? ?? '';
-    return Stack(fit: StackFit.expand, children: [
-      if (cover.isNotEmpty)
-        NetImage(cover)
-      else
-        Container(decoration: const BoxDecoration(gradient: LinearGradient(colors: [SafarColors.teal, SafarColors.tealDark]))),
-      const DecoratedBox(
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [Colors.black26, Colors.black54],
+    final palette = context.safar;
+    final members = ((trip['members'] as List?) ?? const []).map((e) => Json.from(e as Map)).toList();
+    final days = dayCount(trip['start_date'], trip['end_date']);
+    final solo = members.length <= 1;
+    final description = '${trip['description'] ?? ''}';
+    return HeroPanel(
+      padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Expanded(child: Eyebrow('${trip['destination']}', color: palette.ember, maxLines: 2)),
+          const SizedBox(width: 8),
+          if (trip['is_public'] == true) ...[
+            const StatusChip('Open trip', tone: ChipTone.jade),
+            const SizedBox(width: 6),
+          ],
+          StatusChip(solo ? 'Solo' : 'Group'),
+        ]),
+        const SizedBox(height: 8),
+        Text('${trip['title']}', style: context.texts.headlineLarge),
+        const SizedBox(height: 6),
+        Text(
+          [
+            dateRange(trip['start_date'], trip['end_date']),
+            if (days > 0) '$days days',
+            solo ? 'Solo journey' : '${members.length} travellers',
+          ].join(' · '),
+          style: context.texts.bodySmall,
+        ),
+        if (description.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          Text(description, maxLines: 2, overflow: TextOverflow.ellipsis, style: context.texts.bodySmall?.copyWith(height: 1.45)),
+        ],
+        const SizedBox(height: 12),
+        InkWell(
+          borderRadius: BorderRadius.circular(14),
+          onTap: () => context.push('/trip/${trip['id']}/people'),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+            decoration: BoxDecoration(
+              color: palette.surface.withValues(alpha: 0.85),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: palette.line, width: 0.8),
+            ),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              for (final m in members.take(5))
+                Padding(
+                  padding: const EdgeInsets.only(right: 4),
+                  child: SafarAvatar(name: '${m['name']}', size: 28, highlight: m['role'] == 'owner'),
+                ),
+              if (members.length > 5) Text('+${members.length - 5} ', style: context.texts.labelSmall),
+              const SizedBox(width: 4),
+              Text(members.length == 1 ? 'Just you · Invite' : '${members.length} members · Manage',
+                  style: context.texts.labelSmall?.copyWith(color: palette.ink)),
+              const Icon(Icons.chevron_right_rounded, size: 17),
+            ]),
           ),
         ),
-      ),
-      Positioned(
-        left: 16,
-        right: 16,
-        bottom: 60,
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('${trip['title']}', style: displayFont(size: 26, color: Colors.white), maxLines: 2),
-          const SizedBox(height: 4),
-          Text(
-            '${trip['destination']}  ·  ${dateRange(trip['start_date'], trip['end_date'])}  ·  ${trip['member_count']} going',
-            style: const TextStyle(color: Colors.white70),
+      ]),
+    );
+  }
+}
+
+// ---------------------------------------------------------------- sections
+
+class _OverviewSection extends ConsumerWidget {
+  const _OverviewSection({required this.trip, required this.onSection});
+  final Json trip;
+  final ValueChanged<_Section> onSection;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final id = trip['id'] as String;
+    final plan = trip['plan'] as Map?;
+    final days = (plan?['days'] as List?)?.length ?? 0;
+    final photos = trip['photo_count'] as int? ?? 0;
+    final budget = (plan?['budget_breakdown'] as Map?)?['total'] as num? ?? trip['budget'] as num?;
+    final albums = ref.watch(albumsProvider(id)).valueOrNull ?? const [];
+    final readyAlbums = albums.where((a) => a['status'] == 'ready').length;
+
+    final (nextTitle, nextReason, nextIcon, nextRoute) = plan == null
+        ? ('Generate your plan', 'AI builds stays, places, food and costs for each day', Icons.auto_awesome_outlined, 'plan')
+        : photos == 0
+            ? ('Add your trip photos', 'Everyone in the trip can upload; location is read automatically', Icons.add_photo_alternate_outlined, 'photos')
+            : readyAlbums == 0
+                ? ('Create the AI album', '$photos photos ready to become a story', Icons.auto_stories_outlined, 'albums')
+                : ('Share your album', 'Export it as a PDF photo book', Icons.ios_share_outlined, 'albums');
+
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      SafarCard(
+        onTap: () => context.push('/trip/$id/$nextRoute'),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        child: Row(children: [
+          IconBox(nextIcon, size: 34),
+          const SizedBox(width: 11),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const Eyebrow('Next move'),
+              const SizedBox(height: 2),
+              Text(nextTitle, style: context.texts.titleSmall),
+              Text(nextReason, style: context.texts.bodySmall),
+            ]),
           ),
+          Icon(Icons.chevron_right, size: 18, color: context.safar.faint),
         ]),
+      ),
+      const SizedBox(height: 14),
+      Row(children: [
+        Expanded(
+          child: StatTile(
+            label: 'Plan',
+            value: days == 0 ? 'Not yet' : '$days days',
+            hint: plan == null ? 'Tap to generate' : 'Day by day',
+            icon: Icons.calendar_month_outlined,
+            onTap: () => onSection(_Section.plan),
+          ),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: StatTile(
+            label: 'Budget',
+            value: budget == null ? '—' : money(budget, '${trip['currency'] ?? 'INR'}'),
+            hint: 'AI estimate',
+            icon: Icons.account_balance_wallet_outlined,
+          ),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: StatTile(
+            label: 'Photos',
+            value: '$photos',
+            hint: readyAlbums == 0 ? 'No album yet' : '$readyAlbums album(s)',
+            icon: Icons.photo_library_outlined,
+            onTap: () => onSection(_Section.memories),
+          ),
+        ),
+      ]),
+      const SizedBox(height: 14),
+      SafarActionTile(
+        icon: Icons.calendar_month_outlined,
+        label: 'Day-by-day plan & map',
+        caption: 'Stays, places, food, costs and Maps links',
+        onTap: () => context.push('/trip/$id/plan'),
+      ),
+      const SizedBox(height: 10),
+      SafarActionTile(
+        icon: Icons.group_outlined,
+        label: 'Travellers & matches',
+        caption: 'Members, join requests and people going your way',
+        onTap: () => context.push('/trip/$id/people'),
+      ),
+      const SizedBox(height: 10),
+      SafarActionTile(
+        icon: Icons.photo_library_outlined,
+        label: 'Trip photos',
+        caption: 'Upload from your gallery or camera',
+        onTap: () => context.push('/trip/$id/photos'),
+      ),
+      const SizedBox(height: 10),
+      SafarActionTile(
+        icon: Icons.auto_stories_outlined,
+        label: 'AI albums',
+        caption: 'Chapters, captions and a PDF photo book',
+        onTap: () => context.push('/trip/$id/albums'),
+      ),
+      const SizedBox(height: 16),
+      const InfoBanner(
+        text: 'Plans are AI-suggested: check prices and opening times before booking. '
+            'Only members can see the trip\'s photos.',
+        icon: Icons.lock_outline,
       ),
     ]);
   }
 }
+
+class _PlanSection extends StatelessWidget {
+  const _PlanSection({required this.trip});
+  final Json trip;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.safar;
+    final id = trip['id'] as String;
+    final plan = trip['plan'] == null ? null : Json.from(trip['plan'] as Map);
+    if (plan == null) {
+      return SafarEmpty(
+        icon: Icons.auto_awesome,
+        title: 'No plan yet',
+        message: 'Let AI build a day-by-day plan with stays, food and costs.',
+        action: FilledButton.icon(
+          onPressed: () => context.push('/trip/$id/plan'),
+          icon: const Icon(Icons.auto_awesome, size: 17),
+          label: const Text('Generate plan'),
+        ),
+      );
+    }
+    final days = ((plan['days'] as List?) ?? const []).map((e) => Json.from(e as Map)).toList();
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      SafarCard(
+        onTap: () => context.push('/trip/$id/plan'),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            const Expanded(child: Eyebrow('AI plan')),
+            StatusChip('${days.length} days', tone: ChipTone.jade),
+          ]),
+          const SizedBox(height: 6),
+          Text('${plan['title'] ?? trip['title']}', style: context.texts.titleMedium),
+          const SizedBox(height: 4),
+          Text('${plan['summary'] ?? ''}', maxLines: 3, overflow: TextOverflow.ellipsis, style: context.texts.bodySmall),
+          const SizedBox(height: 12),
+          Row(children: [
+            Text('Open full plan & map', style: context.texts.labelMedium?.copyWith(color: palette.ember)),
+            const SizedBox(width: 4),
+            Icon(Icons.arrow_forward, size: 15, color: palette.ember),
+          ]),
+        ]),
+      ),
+      const SizedBox(height: 18),
+      const SectionHeader(eyebrow: 'Schedule', title: 'Day by day'),
+      for (final d in days)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 10),
+          child: SafarCard(
+            onTap: () => context.push('/trip/$id/plan'),
+            padding: const EdgeInsets.all(14),
+            radius: 18,
+            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Container(
+                width: 36,
+                height: 36,
+                decoration: BoxDecoration(
+                  color: palette.day(d['day'] as int? ?? 1).withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(11),
+                ),
+                alignment: Alignment.center,
+                child: Text('${d['day']}',
+                    style: TextStyle(
+                        fontFamily: kSerif, fontWeight: FontWeight.w700, fontSize: 16, color: palette.day(d['day'] as int? ?? 1))),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text('${d['title']}', style: context.texts.titleSmall),
+                  const SizedBox(height: 2),
+                  Text(
+                    ((d['items'] as List?) ?? const [])
+                        .where((i) => (i as Map)['type'] != 'transport')
+                        .map((i) => (i as Map)['name'])
+                        .take(4)
+                        .join(' · '),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: context.texts.bodySmall,
+                  ),
+                ]),
+              ),
+            ]),
+          ),
+        ),
+    ]);
+  }
+}
+
+class _PeopleSection extends ConsumerWidget {
+  const _PeopleSection({required this.trip});
+  final Json trip;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final id = trip['id'] as String;
+    final isOwner = trip['my_role'] == 'owner';
+    final members = ((trip['members'] as List?) ?? const []).map((e) => Json.from(e as Map)).toList();
+    final pending = isOwner
+        ? (ref.watch(joinRequestsProvider(id)).valueOrNull ?? const []).where((r) => r['status'] == 'pending').length
+        : 0;
+    final matches = ref.watch(matchesProvider(id)).valueOrNull?.length;
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      SectionHeader(
+        eyebrow: 'Travellers',
+        title: '${members.length} of ${trip['max_members']} going',
+        action: 'Manage',
+        onAction: () => context.push('/trip/$id/people'),
+      ),
+      SafarCard(
+        padding: EdgeInsets.zero,
+        child: Column(children: [
+          for (var i = 0; i < members.length; i++) ...[
+            if (i > 0) const Divider(height: 1),
+            ListTile(
+              leading: SafarAvatar(name: '${members[i]['name']}', size: 36, highlight: members[i]['role'] == 'owner'),
+              title: Text('${members[i]['name']}', style: context.texts.titleSmall),
+              subtitle: Text('${members[i]['home_city'] ?? ''}', style: context.texts.bodySmall),
+              trailing: members[i]['role'] == 'owner' ? const StatusChip('Host', tone: ChipTone.ember) : null,
+            ),
+          ],
+        ]),
+      ),
+      const SizedBox(height: 14),
+      if (isOwner) ...[
+        SafarActionTile(
+          icon: Icons.waving_hand_outlined,
+          label: pending == 0 ? 'No pending join requests' : '$pending join request(s)',
+          caption: trip['is_public'] == true ? 'Your trip is open on Explore' : 'Make it an Open trip to get requests',
+          trailing: pending > 0 ? StatusChip('$pending new', tone: ChipTone.ember) : null,
+          onTap: () => context.push('/trip/$id/people'),
+        ),
+        const SizedBox(height: 10),
+      ],
+      SafarActionTile(
+        icon: Icons.connect_without_contact,
+        label: 'Travellers going your way',
+        caption: matches == null ? 'Same place, overlapping dates' : '$matches matching trip(s) on overlapping dates',
+        onTap: () => context.push('/trip/$id/people'),
+      ),
+      const SizedBox(height: 10),
+      SafarActionTile(
+        icon: Icons.person_add_alt_1_outlined,
+        label: 'Invite friends',
+        caption: 'Share a 6-letter code',
+        onTap: () => shareInvite(context, ref, id),
+      ),
+    ]);
+  }
+}
+
+class _MemoriesSection extends ConsumerWidget {
+  const _MemoriesSection({required this.trip});
+  final Json trip;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final id = trip['id'] as String;
+    final photos = ref.watch(photosProvider(id)).valueOrNull ?? const [];
+    final albums = (ref.watch(albumsProvider(id)).valueOrNull ?? const []).where((a) => a['status'] == 'ready').toList();
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      SectionHeader(
+        eyebrow: 'Shared pool',
+        title: '${photos.length} photos',
+        action: photos.isEmpty ? null : 'See all',
+        onAction: () => context.push('/trip/$id/photos'),
+      ),
+      if (photos.isEmpty)
+        SafarActionTile(
+          icon: Icons.add_photo_alternate_outlined,
+          label: 'Upload trip photos',
+          caption: 'Everyone in the trip can add theirs',
+          onTap: () => context.push('/trip/$id/photos'),
+        )
+      else
+        GestureDetector(
+          onTap: () => context.push('/trip/$id/photos'),
+          child: GridView.count(
+            crossAxisCount: 3,
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            mainAxisSpacing: 6,
+            crossAxisSpacing: 6,
+            children: [
+              for (final p in photos.take(6)) NetImage('${p['thumb_url']}', borderRadius: BorderRadius.circular(12)),
+            ],
+          ),
+        ),
+      const SizedBox(height: 18),
+      const SectionHeader(eyebrow: 'AI', title: 'Albums'),
+      SafarCard(
+        onTap: () => context.push('/trip/$id/albums'),
+        color: context.safar.emberSoft.withValues(alpha: 0.5),
+        borderColor: context.safar.ember.withValues(alpha: 0.3),
+        padding: const EdgeInsets.all(14),
+        radius: 18,
+        child: Row(children: [
+          IconBox(Icons.auto_stories_outlined, background: context.safar.surface),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(albums.isEmpty ? 'Generate an AI album' : 'Make a new album', style: context.texts.titleSmall),
+              Text('Chapters by day & place, best shots, AI captions',
+                  maxLines: 1, overflow: TextOverflow.ellipsis, style: context.texts.bodySmall),
+            ]),
+          ),
+          Icon(Icons.chevron_right, size: 18, color: context.safar.ember),
+        ]),
+      ),
+      for (final a in albums) ...[
+        const SizedBox(height: 10),
+        SafarActionTile(
+          icon: Icons.menu_book_outlined,
+          label: '${a['title']}',
+          caption: '${a['chapter_count']} chapters',
+          onTap: () => context.push('/album/${a['id']}'),
+        ),
+      ],
+    ]);
+  }
+}
+
+// ---------------------------------------------------------------- settings
 
 class _TripSettingsSheet extends ConsumerStatefulWidget {
   const _TripSettingsSheet({required this.trip});
@@ -211,139 +602,174 @@ class _TripSettingsSheetState extends ConsumerState<_TripSettingsSheet> {
       });
       if (mounted) Navigator.pop(context, true);
     } catch (e) {
-      if (mounted) toast(context, e.toString(), error: true);
-      if (mounted) setState(() => _saving = false);
+      if (mounted) {
+        toast(context, e.toString(), error: true);
+        setState(() => _saving = false);
+      }
     }
   }
 
   @override
-  Widget build(BuildContext context) => Padding(
-        padding: EdgeInsets.fromLTRB(20, 0, 20, MediaQuery.viewInsetsOf(context).bottom + 20),
+  Widget build(BuildContext context) => SingleChildScrollView(
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Text('Trip settings', style: displayFont(size: 22)),
-          const SizedBox(height: 12),
+          const SafarSheetHeader(title: 'Trip settings', subtitle: 'Visible to everyone in the trip.'),
           TextField(controller: _title, decoration: const InputDecoration(labelText: 'Trip name')),
+          const SizedBox(height: 6),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
             value: _public,
             onChanged: (v) => setState(() => _public = v),
             title: const Text('Open trip'),
-            subtitle: const Text('Listed on Explore; travellers can request to join.'),
+            subtitle: const Text('Listed on Explore; travellers can request to join. You approve each one.'),
           ),
           Row(children: [
             const Expanded(child: Text('Max people')),
-            IconButton(onPressed: _max > 1 ? () => setState(() => _max--) : null, icon: const Icon(Icons.remove)),
-            Text('$_max', style: const TextStyle(fontWeight: FontWeight.w700)),
-            IconButton(onPressed: _max < 30 ? () => setState(() => _max++) : null, icon: const Icon(Icons.add)),
+            IconButton(onPressed: _max > 1 ? () => setState(() => _max--) : null, icon: const Icon(Icons.remove_circle_outline)),
+            Text('$_max', style: context.texts.titleMedium),
+            IconButton(onPressed: _max < 30 ? () => setState(() => _max++) : null, icon: const Icon(Icons.add_circle_outline)),
           ]),
-          TextField(controller: _description, maxLines: 3, decoration: const InputDecoration(labelText: 'Description for travellers')),
-          const SizedBox(height: 14),
-          FilledButton(onPressed: _saving ? null : _save, child: const Text('Save')),
+          const SizedBox(height: 6),
+          TextField(
+            controller: _description,
+            maxLines: 3,
+            decoration: const InputDecoration(labelText: 'Description for travellers', hintText: 'Who are you looking for?'),
+          ),
+          const SizedBox(height: 16),
+          FilledButton(onPressed: _saving ? null : _save, child: Text(_saving ? 'Saving…' : 'Save')),
         ]),
       );
 }
 
-/// What a non-member sees for an open trip: plan preview, host, and "Request to join".
+// ---------------------------------------------------------------- public preview
+
+/// What a non-member sees for an open trip: host, plan preview and "Request to join".
 class _PublicPreview extends ConsumerWidget {
   const _PublicPreview({required this.trip});
   final Json trip;
 
   Future<void> _request(BuildContext context, WidgetRef ref) async {
-    final controller = TextEditingController();
-    final message = await showDialog<String>(
-      context: context,
-      builder: (c) => AlertDialog(
-        title: const Text('Ask to join'),
-        content: TextField(
-          controller: controller,
-          maxLines: 4,
-          decoration: InputDecoration(hintText: 'Say hi to ${trip['host']['name']}: who you are, why this trip…'),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(c), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(c, controller.text), child: const Text('Send request')),
-        ],
-      ),
+    final message = await askText(
+      context,
+      title: 'Ask to join',
+      subtitle: 'Say hi to ${trip['host']['name']}: who you are and why this trip.',
+      hint: 'Hi! I\'m…',
+      action: 'Send request',
+      maxLines: 5,
     );
     if (message == null || !context.mounted) return;
     try {
       await ref.read(apiProvider).post('/trips/${trip['id']}/join-requests', data: {'message': message});
       ref.invalidate(tripProvider(trip['id'] as String));
       ref.invalidate(exploreProvider);
-      if (context.mounted) toast(context, 'Request sent! You\'ll see the answer in Profile.');
+      ref.invalidate(myRequestsProvider);
+      if (context.mounted) toast(context, 'Request sent! Track it in Profile → My join requests.');
     } catch (e) {
       if (context.mounted) toast(context, e.toString(), error: true);
     }
   }
 
   Future<void> _report(BuildContext context, WidgetRef ref) async {
-    await ref.read(apiProvider).post('/users/${trip['host']['id']}/report', data: {'reason': 'Reported from trip ${trip['id']}'});
-    if (context.mounted) toast(context, 'Thanks, the host has been reported.');
+    try {
+      await ref.read(apiProvider).post('/users/${trip['host']['id']}/report', data: {'reason': 'Reported from trip ${trip['id']}'});
+      if (context.mounted) toast(context, 'Thanks, the host has been reported.');
+    } catch (e) {
+      if (context.mounted) toast(context, e.toString(), error: true);
+    }
   }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final palette = context.safar;
     final plan = trip['plan'] as Map?;
     final host = Json.from(trip['host'] as Map);
     final status = trip['my_request_status'] as String?;
-    final shared = (host['interests'] as List?)?.cast<String>() ?? const [];
+    final interests = (host['interests'] as List?)?.cast<String>() ?? const [];
+    final seats = trip['seats_left'] as int? ?? 0;
     return Scaffold(
-      appBar: AppBar(title: Text('${trip['title']}'), actions: [
+      appBar: AppBar(leading: const SafarBackButton(), title: const Text('Open trip'), actions: [
         PopupMenuButton<String>(
           onSelected: (_) => _report(context, ref),
           itemBuilder: (_) => const [PopupMenuItem(value: 'report', child: Text('Report host'))],
         ),
       ]),
-      body: Column(children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
-          child: Card(
-            child: Padding(
-              padding: const EdgeInsets.all(14),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Row(children: [
-                  Avatar('${host['name']}', radius: 22),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text('Hosted by ${host['name']}', style: const TextStyle(fontWeight: FontWeight.w700)),
-                      if ('${host['home_city']}'.isNotEmpty)
-                        Text('From ${host['home_city']}', style: const TextStyle(color: SafarColors.muted, fontSize: 13)),
-                    ]),
-                  ),
-                  Pill('${trip['seats_left']} seats left', color: SafarColors.coral),
-                ]),
-                if ('${host['bio']}'.isNotEmpty) ...[const SizedBox(height: 8), Text('${host['bio']}')],
-                if ('${trip['description']}'.isNotEmpty) ...[
-                  const SizedBox(height: 8),
-                  Text('"${trip['description']}"', style: const TextStyle(fontStyle: FontStyle.italic)),
-                ],
-                const SizedBox(height: 8),
-                Wrap(spacing: 6, runSpacing: 6, children: [
-                  Pill(dateRange(trip['start_date'], trip['end_date']), icon: Icons.calendar_today_outlined),
-                  for (final s in shared) Pill(s, color: Colors.pink),
-                ]),
-              ]),
-            ),
-          ),
+      body: ListView(padding: const EdgeInsets.fromLTRB(18, 4, 18, 28), children: [
+        HeroPanel(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              Expanded(child: Eyebrow('${trip['destination']}', color: palette.ember, maxLines: 1)),
+              StatusChip('$seats seats left', tone: ChipTone.ember, icon: Icons.event_seat_outlined),
+            ]),
+            const SizedBox(height: 8),
+            Text('${trip['title']}', style: context.texts.headlineLarge),
+            const SizedBox(height: 6),
+            Text('${dateRange(trip['start_date'], trip['end_date'])} · ${trip['member_count']}/${trip['max_members']} going',
+                style: context.texts.bodySmall),
+            if ('${trip['description'] ?? ''}'.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              Text('"${trip['description']}"', style: context.texts.bodyMedium?.copyWith(fontStyle: FontStyle.italic)),
+            ],
+          ]),
         ),
-        Expanded(
-          child: plan == null
-              ? const EmptyState(icon: Icons.map_outlined, title: 'No plan yet', message: 'The host hasn\'t added a plan.')
-              : PlanView(plan: Json.from(plan)),
+        const SizedBox(height: 14),
+        SafarCard(
+          padding: const EdgeInsets.all(14),
+          radius: 18,
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              SafarAvatar(name: '${host['name']}', size: 44, highlight: true),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  const Eyebrow('Your host'),
+                  Text('${host['name']}', style: context.texts.titleMedium),
+                  if ('${host['home_city'] ?? ''}'.isNotEmpty) Text('From ${host['home_city']}', style: context.texts.bodySmall),
+                ]),
+              ),
+            ]),
+            if ('${host['bio'] ?? ''}'.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              Text('${host['bio']}', style: context.texts.bodySmall?.copyWith(color: palette.ink)),
+            ],
+            if (interests.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              Wrap(spacing: 6, runSpacing: 6, children: [for (final s in interests) StatusChip(s, tone: ChipTone.jade)]),
+            ],
+          ]),
+        ),
+        const SizedBox(height: 18),
+        if (plan == null)
+          const SafarEmpty(icon: Icons.map_outlined, title: 'No plan yet', message: 'The host hasn\'t added a plan.')
+        else ...[
+          const SectionHeader(eyebrow: 'Preview', title: 'The plan'),
+          SafarActionTile(
+            icon: Icons.calendar_month_outlined,
+            label: '${(plan['days'] as List?)?.length ?? 0}-day plan',
+            caption: '${plan['summary'] ?? ''}',
+            onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
+              builder: (_) => Scaffold(
+                appBar: AppBar(title: Text('${trip['title']}')),
+                body: PlanView(plan: Json.from(plan), bottomPadding: 32),
+              ),
+            )),
+          ),
+        ],
+        const SizedBox(height: 14),
+        const InfoBanner(
+          text: 'The host approves every request. Only members can see the trip\'s photos.',
+          icon: Icons.shield_outlined,
         ),
       ]),
       bottomNavigationBar: SafeArea(
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+          padding: const EdgeInsets.fromLTRB(18, 8, 18, 12),
           child: status == 'pending'
               ? const FilledButton(onPressed: null, child: Text('Request sent · waiting for host'))
               : status == 'declined'
                   ? const FilledButton(onPressed: null, child: Text('The host declined your request'))
                   : FilledButton.icon(
-                      onPressed: (trip['seats_left'] as int? ?? 0) > 0 ? () => _request(context, ref) : null,
-                      icon: const Icon(Icons.waving_hand_outlined),
-                      label: const Text('Request to join'),
+                      onPressed: seats > 0 ? () => _request(context, ref) : null,
+                      icon: const Icon(Icons.waving_hand_outlined, size: 18),
+                      label: Text(seats > 0 ? 'Request to join' : 'Trip is full'),
                     ),
         ),
       ),

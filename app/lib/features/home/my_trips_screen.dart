@@ -4,97 +4,130 @@ import 'package:go_router/go_router.dart';
 
 import '../../core/api.dart';
 import '../../core/data.dart';
-import '../../core/session.dart';
-import '../../core/theme.dart';
 import '../../core/widgets.dart';
 
-class MyTripsScreen extends ConsumerWidget {
+/// Splits trips into (upcoming, past), upcoming sorted soonest first.
+(List<Json>, List<Json>) splitTrips(List<Json> list) {
+  final now = DateTime.now();
+  final today = DateTime(now.year, now.month, now.day);
+  final upcoming = <Json>[];
+  final past = <Json>[];
+  for (final t in list) {
+    final end = parseDate(t['end_date']) ?? parseDate(t['start_date']);
+    (end == null || !end.isBefore(today) ? upcoming : past).add(t);
+  }
+  int byStart(Json a, Json b) =>
+      (parseDate(a['start_date']) ?? DateTime(2100)).compareTo(parseDate(b['start_date']) ?? DateTime(2100));
+  upcoming.sort(byStart);
+  past.sort((a, b) => byStart(b, a));
+  return (upcoming, past);
+}
+
+Future<void> joinWithCode(BuildContext context, WidgetRef ref) async {
+  final code = await askText(
+    context,
+    title: 'Join a friend\'s trip',
+    subtitle: 'Enter the 6-letter invite code your friend shared.',
+    hint: 'e.g. K7P2QX',
+    action: 'Join trip',
+    maxLines: 1,
+    capitalization: TextCapitalization.characters,
+  );
+  if (code == null || code.isEmpty || !context.mounted) return;
+  try {
+    final trip = await ref.read(apiProvider).post('/invites/$code/accept') as Map;
+    ref.invalidate(myTripsProvider);
+    if (context.mounted) context.push('/trip/${trip['id']}');
+  } catch (e) {
+    if (context.mounted) toast(context, e.toString(), error: true);
+  }
+}
+
+enum _Filter { upcoming, past, hosting }
+
+class MyTripsScreen extends ConsumerStatefulWidget {
   const MyTripsScreen({super.key});
 
-  Future<void> _joinWithCode(BuildContext context, WidgetRef ref) async {
-    final controller = TextEditingController();
-    final code = await showDialog<String>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Join a friend\'s trip'),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          textCapitalization: TextCapitalization.characters,
-          decoration: const InputDecoration(labelText: 'Invite code', hintText: 'e.g. K7P2QX'),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(context, controller.text.trim()), child: const Text('Join')),
-        ],
-      ),
-    );
-    if (code == null || code.isEmpty || !context.mounted) return;
-    try {
-      final trip = await ref.read(apiProvider).post('/invites/$code/accept') as Map;
-      ref.invalidate(myTripsProvider);
-      if (context.mounted) context.push('/trip/${trip['id']}');
-    } catch (e) {
-      if (context.mounted) toast(context, e.toString(), error: true);
-    }
-  }
+  @override
+  ConsumerState<MyTripsScreen> createState() => _MyTripsScreenState();
+}
+
+class _MyTripsScreenState extends ConsumerState<MyTripsScreen> {
+  _Filter _filter = _Filter.upcoming;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final trips = ref.watch(myTripsProvider);
-    final name = ref.watch(sessionProvider).userName.split(' ').first;
     return Scaffold(
       appBar: AppBar(
-        title: Text('Hi $name 👋'),
+        title: const Text('Trips'),
         actions: [
-          TextButton.icon(
-            onPressed: () => _joinWithCode(context, ref),
-            icon: const Icon(Icons.vpn_key_outlined, size: 18),
-            label: const Text('Join with code'),
+          IconButton(
+            tooltip: 'Join with code',
+            onPressed: () => joinWithCode(context, ref),
+            icon: const Icon(Icons.vpn_key_outlined),
           ),
+          IconButton(
+            tooltip: 'Plan a new trip',
+            onPressed: () => context.go('/plan'),
+            icon: const Icon(Icons.add_rounded),
+          ),
+          const SizedBox(width: 4),
         ],
       ),
       body: RefreshIndicator(
         onRefresh: () => ref.refresh(myTripsProvider.future),
-        child: AsyncBody(
+        child: AsyncView(
           value: trips,
           onRetry: () => ref.invalidate(myTripsProvider),
-          data: (list) {
-            if (list.isEmpty) {
-              return ListView(children: [
-                const SizedBox(height: 80),
-                EmptyState(
-                  icon: Icons.map_outlined,
-                  title: 'No trips yet',
-                  message: 'Tell the AI where you want to go and get a full plan in seconds, or join an open trip on Explore.',
-                  action: FilledButton.icon(
-                    onPressed: () => context.push('/plan'),
-                    icon: const Icon(Icons.auto_awesome),
-                    label: const Text('Plan my first trip'),
-                  ),
-                ),
-              ]);
-            }
-            final today = DateTime.now();
-            final upcoming = list.where((t) {
-              final end = parseDate(t['end_date']) ?? parseDate(t['start_date']);
-              return end == null || !end.isBefore(DateTime(today.year, today.month, today.day));
-            }).toList();
-            final past = list.where((t) => !upcoming.contains(t)).toList();
+          builder: (list) {
+            final (upcoming, past) = splitTrips(list);
+            final hosting = list.where((t) => t['my_role'] == 'owner').toList();
+            final shown = switch (_filter) {
+              _Filter.upcoming => upcoming,
+              _Filter.past => past,
+              _Filter.hosting => hosting,
+            };
             return ListView(
-              padding: const EdgeInsets.fromLTRB(16, 4, 16, 96),
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: const EdgeInsets.fromLTRB(18, 4, 18, 28),
               children: [
-                const _PromptBanner(),
-                if (upcoming.isNotEmpty) const SectionTitle('Upcoming'),
-                for (final t in upcoming) ...[
-                  TripCard(trip: t, onTap: () => context.push('/trip/${t['id']}')),
-                  const SizedBox(height: 12),
-                ],
-                if (past.isNotEmpty) const SectionTitle('Past trips'),
-                for (final t in past) ...[
-                  TripCard(trip: t, onTap: () => context.push('/trip/${t['id']}')),
-                  const SizedBox(height: 12),
-                ],
+                SafarSegmentedBar<_Filter>(
+                  selected: _filter,
+                  onSelected: (f) => setState(() => _filter = f),
+                  items: [
+                    SafarTabItem(value: _Filter.upcoming, label: 'Upcoming (${upcoming.length})', icon: Icons.flight_takeoff),
+                    SafarTabItem(value: _Filter.past, label: 'Past (${past.length})', icon: Icons.history),
+                    SafarTabItem(value: _Filter.hosting, label: 'Hosting (${hosting.length})', icon: Icons.star_outline),
+                  ],
+                ),
+                const SizedBox(height: 16),
+                if (shown.isEmpty)
+                  SafarEmpty(
+                    icon: Icons.luggage_outlined,
+                    title: list.isEmpty ? 'No trips yet' : 'Nothing here',
+                    message: list.isEmpty
+                        ? 'Plan a trip with AI, join an open trip, or enter a friend\'s invite code.'
+                        : 'Trips you ${_filter == _Filter.hosting ? 'host' : 'have'} will show up here.',
+                    action: FilledButton.icon(
+                      onPressed: () => context.go('/plan'),
+                      icon: const Icon(Icons.auto_awesome, size: 17),
+                      label: const Text('Plan with AI'),
+                    ),
+                  )
+                else
+                  for (final t in shown)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: TripRow(trip: t, onTap: () => context.push('/trip/${t['id']}')),
+                    ),
+                const SizedBox(height: 8),
+                SafarActionTile(
+                  icon: Icons.vpn_key_outlined,
+                  label: 'Have an invite code?',
+                  caption: 'Join a friend\'s trip in one tap',
+                  onTap: () => joinWithCode(context, ref),
+                ),
               ],
             );
           },
@@ -102,34 +135,4 @@ class MyTripsScreen extends ConsumerWidget {
       ),
     );
   }
-}
-
-class _PromptBanner extends StatelessWidget {
-  const _PromptBanner();
-
-  @override
-  Widget build(BuildContext context) => InkWell(
-        onTap: () => context.push('/plan'),
-        borderRadius: BorderRadius.circular(18),
-        child: Container(
-          padding: const EdgeInsets.all(18),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(18),
-            gradient: const LinearGradient(colors: [SafarColors.teal, SafarColors.tealDark]),
-          ),
-          child: Row(children: [
-            Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text('Where to next?', style: displayFont(size: 22, color: Colors.white)),
-                const SizedBox(height: 6),
-                Text(
-                  '"Plan 4 days in Kerala for 2, ₹30k, love nature and food"',
-                  style: TextStyle(color: Colors.white.withValues(alpha: 0.85), fontStyle: FontStyle.italic),
-                ),
-              ]),
-            ),
-            const Icon(Icons.auto_awesome, color: Colors.white, size: 32),
-          ]),
-        ),
-      );
 }

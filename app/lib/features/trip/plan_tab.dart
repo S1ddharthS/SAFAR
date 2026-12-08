@@ -3,7 +3,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/api.dart';
 import '../../core/data.dart';
-import '../../core/theme.dart';
 import '../../core/widgets.dart';
 import '../planner/plan_view.dart';
 
@@ -20,11 +19,13 @@ class _PlanTabState extends ConsumerState<PlanTab> {
 
   String get _id => widget.trip['id'] as String;
 
-  Future<void> _run(Future<void> Function() action) async {
+  Future<void> _run(Future<void> Function() action, String done) async {
     setState(() => _busy = true);
     try {
       await action();
       ref.invalidate(tripProvider(_id));
+      ref.invalidate(myTripsProvider);
+      if (mounted) toast(context, done);
     } catch (e) {
       if (mounted) toast(context, e.toString(), error: true);
     } finally {
@@ -32,35 +33,31 @@ class _PlanTabState extends ConsumerState<PlanTab> {
     }
   }
 
-  Future<String?> _ask(String title, String hint) {
-    final controller = TextEditingController();
-    return showDialog<String>(
-      context: context,
-      builder: (c) => AlertDialog(
-        title: Text(title),
-        content: TextField(controller: controller, autofocus: true, maxLines: 4, decoration: InputDecoration(hintText: hint)),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(c), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(c, controller.text.trim()), child: const Text('Go')),
-        ],
-      ),
-    );
-  }
-
   Future<void> _change() async {
-    final text = await _ask('What should change?', 'e.g. Make day 2 more relaxed, add a sunset spot, cheaper hotels');
+    final text = await askText(
+      context,
+      title: 'What should change?',
+      subtitle: 'AI rewrites the plan and keeps everything else.',
+      hint: 'e.g. Make day 2 more relaxed, add a sunset spot, cheaper hotels',
+      action: 'Update plan',
+    );
     if (text == null || text.length < 2) return;
-    await _run(() => ref.read(apiProvider).post('/trips/$_id/replan', data: {'instruction': text}));
-    if (mounted) toast(context, 'Plan updated');
+    await _run(() => ref.read(apiProvider).post('/trips/$_id/replan', data: {'instruction': text}), 'Plan updated');
   }
 
   Future<void> _generate() async {
-    final text = await _ask(
-      'Plan this trip with AI',
-      'e.g. ${widget.trip['destination']}: relaxed pace, local food, one adventure activity',
+    final text = await askText(
+      context,
+      title: 'Plan this trip with AI',
+      subtitle: 'Describe the kind of trip you want.',
+      hint: 'e.g. relaxed pace, local food, one adventure activity',
+      action: 'Generate plan',
     );
     if (text == null || text.length < 3) return;
-    await _run(() => ref.read(apiProvider).post('/trips/$_id/plan', data: {'prompt': '${widget.trip['destination']}. $text'}));
+    await _run(
+      () => ref.read(apiProvider).post('/trips/$_id/plan', data: {'prompt': '${widget.trip['destination']}. $text'}),
+      'Plan ready',
+    );
   }
 
   @override
@@ -69,25 +66,27 @@ class _PlanTabState extends ConsumerState<PlanTab> {
     if (_busy) {
       return Center(
         child: Column(mainAxisSize: MainAxisSize.min, children: [
-          const CircularProgressIndicator(),
-          const SizedBox(height: 16),
-          Text('AI is working on your plan…', style: displayFont(size: 18)),
+          const SizedBox(width: 44, height: 44, child: CircularProgressIndicator(strokeWidth: 3)),
+          const SizedBox(height: 18),
+          Text('AI is working on your plan…', style: context.texts.headlineSmall),
+          const SizedBox(height: 6),
+          Text('Usually 15–40 seconds', style: context.texts.bodySmall),
         ]),
       );
     }
     if (plan == null) {
-      return EmptyState(
+      return SafarEmpty(
         icon: Icons.auto_awesome,
         title: 'No plan yet',
         message: 'Let AI build a day-by-day plan with stays, food and costs.',
-        action: FilledButton.icon(onPressed: _generate, icon: const Icon(Icons.auto_awesome), label: const Text('Generate plan')),
+        action: FilledButton.icon(onPressed: _generate, icon: const Icon(Icons.auto_awesome, size: 17), label: const Text('Generate plan')),
       );
     }
     return Stack(children: [
       PlanView(plan: Json.from(plan)),
       Positioned(
-        right: 16,
-        bottom: 16,
+        right: 18,
+        bottom: 18,
         child: FloatingActionButton.extended(
           heroTag: 'replan',
           onPressed: _change,

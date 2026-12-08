@@ -16,7 +16,7 @@ Future<void> exportAlbumPdf(Api api, Json album) async {
   // Fonts with full Unicode (₹, –, accents). Falls back to Helvetica if offline.
   pw.Font? serif, sans, sansItalic;
   try {
-    serif = await PdfGoogleFonts.playfairDisplayBold();
+    serif = await PdfGoogleFonts.loraBold();
     sans = await PdfGoogleFonts.interRegular();
     sansItalic = await PdfGoogleFonts.interItalic();
   } catch (_) {}

@@ -7,7 +7,6 @@ import 'package:intl/intl.dart';
 
 import '../../core/api.dart';
 import '../../core/data.dart';
-import '../../core/theme.dart';
 import '../../core/widgets.dart';
 import '../profile/profile_screen.dart' show kInterestOptions;
 import 'plan_view.dart';
@@ -93,17 +92,20 @@ class _PlannerScreenState extends ConsumerState<PlannerScreen> {
 
   Future<void> _save() async {
     final plan = _plan!;
-    final result = await showModalBottomSheet<Map<String, dynamic>>(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
+    final result = await showSafarSheet<Map<String, dynamic>>(
+      context,
       builder: (_) => SaveTripSheet(plan: plan, start: _start, days: _days, travellers: _travellers),
     );
     if (result == null || !mounted) return;
     try {
       final trip = await ref.read(apiProvider).post('/trips', data: result) as Map;
       ref.invalidate(myTripsProvider);
-      if (mounted) context.pushReplacement('/trip/${trip['id']}');
+      if (!mounted) return;
+      setState(() {
+        _plan = null;
+        _prompt.clear();
+      });
+      context.push('/trip/${trip['id']}');
     } catch (e) {
       if (mounted) toast(context, e.toString(), error: true);
     }
@@ -113,40 +115,48 @@ class _PlannerScreenState extends ConsumerState<PlannerScreen> {
   Widget build(BuildContext context) {
     if (_loading) return _loadingView();
     if (_plan != null) return _planView();
+    final palette = context.safar;
     return Scaffold(
-      appBar: AppBar(title: const Text('Plan with AI')),
-      body: ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 120), children: [
-        Text('Where do you want to go?', style: displayFont(size: 26)),
-        const SizedBox(height: 6),
-        const Text('Describe your dream trip. You\'ll get stays, places, food, transport and costs.',
-            style: TextStyle(color: SafarColors.muted)),
-        const SizedBox(height: 14),
-        TextField(
-          controller: _prompt,
-          minLines: 3,
-          maxLines: 6,
-          textCapitalization: TextCapitalization.sentences,
-          decoration: const InputDecoration(hintText: 'e.g. I want to visit Kerala with my partner, love nature and seafood'),
-        ),
-        const SizedBox(height: 10),
-        Wrap(spacing: 8, runSpacing: 8, children: [
-          for (final e in _examples)
-            ActionChip(label: Text(e, style: const TextStyle(fontSize: 12)), onPressed: () => setState(() => _prompt.text = e)),
-        ]),
-        const SectionTitle('Trip details'),
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+      body: SafeArea(
+        child: ListView(padding: const EdgeInsets.fromLTRB(18, 14, 18, 24), children: [
+          Eyebrow('AI trip planner', color: palette.ember),
+          const SizedBox(height: 8),
+          Text('Where do you want to go?', style: context.texts.displaySmall),
+          const SizedBox(height: 6),
+          Text('Describe your dream trip. You\'ll get stays, places, food, transport and costs for every day.',
+              style: context.texts.bodySmall),
+          const SizedBox(height: 18),
+          TextField(
+            controller: _prompt,
+            minLines: 3,
+            maxLines: 6,
+            textCapitalization: TextCapitalization.sentences,
+            decoration: const InputDecoration(hintText: 'e.g. I want to visit Kerala with my partner, love nature and seafood'),
+          ),
+          const SizedBox(height: 12),
+          Wrap(spacing: 8, runSpacing: 8, children: [
+            for (final e in _examples)
+              ActionChip(
+                avatar: Icon(Icons.north_east_rounded, size: 14, color: palette.ember),
+                label: Text(e, style: const TextStyle(fontSize: 12)),
+                onPressed: () => setState(() => _prompt.text = e),
+              ),
+          ]),
+          const SizedBox(height: 24),
+          const SectionHeader(eyebrow: 'Optional', title: 'Trip details'),
+          SafarCard(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
             child: Column(children: [
-              _Stepper(label: 'Days', value: _days, min: 1, max: 14, onChanged: (v) => setState(() => _days = v)),
+              _Stepper(label: 'Days', icon: Icons.calendar_month_outlined, value: _days, min: 1, max: 14, onChanged: (v) => setState(() => _days = v)),
               const Divider(height: 1),
-              _Stepper(label: 'Travellers', value: _travellers, min: 1, max: 20, onChanged: (v) => setState(() => _travellers = v)),
+              _Stepper(label: 'Travellers', icon: Icons.group_outlined, value: _travellers, min: 1, max: 20, onChanged: (v) => setState(() => _travellers = v)),
               const Divider(height: 1),
               ListTile(
                 contentPadding: EdgeInsets.zero,
-                title: const Text('Start date'),
+                leading: Icon(Icons.event_outlined, color: palette.muted, size: 20),
+                title: Text('Start date', style: context.texts.titleSmall),
                 trailing: Text(_start == null ? 'Flexible' : DateFormat('d MMM yyyy').format(_start!),
-                    style: const TextStyle(fontWeight: FontWeight.w600)),
+                    style: context.texts.labelMedium?.copyWith(color: palette.ember)),
                 onTap: () async {
                   final now = DateTime.now();
                   final picked = await showDatePicker(
@@ -160,100 +170,115 @@ class _PlannerScreenState extends ConsumerState<PlannerScreen> {
               ),
               const Divider(height: 1),
               Padding(
-                padding: const EdgeInsets.symmetric(vertical: 8),
+                padding: const EdgeInsets.symmetric(vertical: 10),
                 child: TextField(
                   controller: _budget,
                   keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(labelText: 'Total budget (₹, optional)', prefixText: '₹ '),
+                  decoration: const InputDecoration(labelText: 'Total budget (optional)', prefixText: '₹ '),
                 ),
               ),
             ]),
           ),
-        ),
-        const SectionTitle('You love…'),
-        Wrap(spacing: 8, runSpacing: 8, children: [
-          for (final i in kInterestOptions)
-            FilterChip(
-              label: Text(i),
-              selected: _interests.contains(i),
-              onSelected: (on) => setState(() => on ? _interests.add(i) : _interests.remove(i)),
-            ),
-        ]),
-      ]),
-      bottomNavigationBar: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-          child: FilledButton.icon(
-            onPressed: _generate,
-            icon: const Icon(Icons.auto_awesome),
-            label: const Text('Generate my trip'),
+          const SizedBox(height: 24),
+          const SectionHeader(eyebrow: 'Your style', title: 'You love…'),
+          Wrap(spacing: 8, runSpacing: 8, children: [
+            for (final i in kInterestOptions)
+              FilterChip(
+                label: Text(i),
+                selected: _interests.contains(i),
+                onSelected: (on) => setState(() => on ? _interests.add(i) : _interests.remove(i)),
+              ),
+          ]),
+          const SizedBox(height: 18),
+          const InfoBanner(
+            text: 'Plans are AI-suggested. Every place has a Maps link, so check prices and timings before booking.',
+            icon: Icons.info_outline,
           ),
+        ]),
+      ),
+      bottomNavigationBar: Padding(
+        padding: const EdgeInsets.fromLTRB(18, 8, 18, 12),
+        child: FilledButton.icon(
+          onPressed: _generate,
+          icon: const Icon(Icons.auto_awesome, size: 18),
+          label: const Text('Generate my trip'),
         ),
       ),
     );
   }
 
-  Widget _loadingView() => Scaffold(
-        body: Center(
-          child: Padding(
-            padding: const EdgeInsets.all(32),
-            child: Column(mainAxisSize: MainAxisSize.min, children: [
-              const SizedBox(width: 64, height: 64, child: CircularProgressIndicator(strokeWidth: 5)),
-              const SizedBox(height: 28),
-              Text('Planning your trip', style: displayFont(size: 26)),
-              const SizedBox(height: 10),
-              AnimatedSwitcher(
-                duration: const Duration(milliseconds: 400),
-                child: Text(_loadingMessages[_messageIndex],
-                    key: ValueKey(_messageIndex), style: const TextStyle(color: SafarColors.muted, fontSize: 16)),
+  Widget _loadingView() {
+    final palette = context.safar;
+    return Scaffold(
+      body: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 24),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Spacer(flex: 3),
+            Container(width: 46, height: 2, color: palette.ember),
+            const SizedBox(height: 24),
+            Text('Planning\nyour trip', style: context.texts.displayLarge),
+            const SizedBox(height: 14),
+            AnimatedSwitcher(
+              duration: const Duration(milliseconds: 400),
+              child: Text(_loadingMessages[_messageIndex],
+                  key: ValueKey(_messageIndex), style: context.texts.bodyLarge?.copyWith(color: palette.muted)),
+            ),
+            const Spacer(flex: 4),
+            SizedBox(
+              width: 140,
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(99),
+                child: const LinearProgressIndicator(minHeight: 3),
               ),
-              const SizedBox(height: 8),
-              const Text('This usually takes 15–40 seconds', style: TextStyle(color: SafarColors.muted, fontSize: 12)),
-            ]),
-          ),
+            ),
+            const SizedBox(height: 12),
+            const Eyebrow('Usually 15–40 seconds'),
+          ]),
         ),
-      );
+      ),
+    );
+  }
 
   Widget _planView() => Scaffold(
         appBar: AppBar(
           title: const Text('Your trip plan'),
           leading: IconButton(icon: const Icon(Icons.arrow_back), onPressed: () => setState(() => _plan = null)),
           actions: [
+            if (_provider != null)
+              Center(child: StatusChip('by $_provider', tone: ChipTone.jade, icon: Icons.auto_awesome)),
             IconButton(tooltip: 'Regenerate', icon: const Icon(Icons.refresh), onPressed: _generate),
+            const SizedBox(width: 4),
           ],
         ),
-        body: PlanView(plan: _plan!),
-        bottomNavigationBar: SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-            child: Row(children: [
-              Expanded(
-                child: OutlinedButton.icon(
-                  onPressed: () => setState(() => _plan = null),
-                  icon: const Icon(Icons.edit_outlined),
-                  label: const Text('Edit request'),
-                ),
+        body: PlanView(plan: _plan!, bottomPadding: 24),
+        bottomNavigationBar: Padding(
+          padding: const EdgeInsets.fromLTRB(18, 8, 18, 12),
+          child: Row(children: [
+            Expanded(
+              child: OutlinedButton.icon(
+                onPressed: () => setState(() => _plan = null),
+                icon: const Icon(Icons.edit_outlined, size: 18),
+                label: const Text('Edit request'),
               ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: FilledButton.icon(onPressed: _save, icon: const Icon(Icons.bookmark_add_outlined), label: const Text('Save trip')),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: FilledButton.icon(
+                onPressed: _save,
+                icon: const Icon(Icons.bookmark_add_outlined, size: 18),
+                label: const Text('Save trip'),
               ),
-            ]),
-          ),
+            ),
+          ]),
         ),
-        floatingActionButton: _provider == null
-            ? null
-            : Padding(
-                padding: const EdgeInsets.only(bottom: 4),
-                child: Pill('Planned by $_provider', icon: Icons.auto_awesome),
-              ),
-        floatingActionButtonLocation: FloatingActionButtonLocation.centerTop,
       );
 }
 
 class _Stepper extends StatelessWidget {
-  const _Stepper({required this.label, required this.value, required this.min, required this.max, required this.onChanged});
+  const _Stepper({required this.label, required this.icon, required this.value, required this.min, required this.max, required this.onChanged});
   final String label;
+  final IconData icon;
   final int value;
   final int min;
   final int max;
@@ -261,9 +286,11 @@ class _Stepper extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Row(children: [
-        Expanded(child: Text(label, style: const TextStyle(fontSize: 16))),
+        Icon(icon, size: 20, color: context.safar.muted),
+        const SizedBox(width: 16),
+        Expanded(child: Text(label, style: context.texts.titleSmall)),
         IconButton(onPressed: value > min ? () => onChanged(value - 1) : null, icon: const Icon(Icons.remove_circle_outline)),
-        SizedBox(width: 28, child: Text('$value', textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16))),
+        SizedBox(width: 28, child: Text('$value', textAlign: TextAlign.center, style: context.texts.titleMedium)),
         IconButton(onPressed: value < max ? () => onChanged(value + 1) : null, icon: const Icon(Icons.add_circle_outline)),
       ]);
 }
@@ -299,11 +326,10 @@ class _SaveTripSheetState extends State<SaveTripSheet> {
     final days = (widget.plan['days'] as List?)?.length ?? widget.days;
     final fmt = DateFormat('yyyy-MM-dd');
     return Padding(
-      padding: EdgeInsets.fromLTRB(20, 0, 20, MediaQuery.viewInsetsOf(context).bottom + 20),
+      padding: EdgeInsets.zero,
       child: SingleChildScrollView(
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
-          Text('Save trip', style: displayFont(size: 24)),
-          const SizedBox(height: 14),
+          const SafarSheetHeader(title: 'Save trip', subtitle: 'Keep it private, invite friends, or open it to travellers.'),
           TextField(controller: _title, decoration: const InputDecoration(labelText: 'Trip name')),
           const SizedBox(height: 10),
           ListTile(
@@ -335,7 +361,7 @@ class _SaveTripSheetState extends State<SaveTripSheet> {
             Row(children: [
               const Expanded(child: Text('Max people (including you)')),
               IconButton(onPressed: _maxMembers > 2 ? () => setState(() => _maxMembers--) : null, icon: const Icon(Icons.remove)),
-              Text('$_maxMembers', style: const TextStyle(fontWeight: FontWeight.w700)),
+              Text('$_maxMembers', style: context.texts.titleMedium),
               IconButton(onPressed: _maxMembers < 20 ? () => setState(() => _maxMembers++) : null, icon: const Icon(Icons.add)),
             ]),
             TextField(

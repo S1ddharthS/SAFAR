@@ -7,7 +7,6 @@ import 'package:intl/intl.dart';
 
 import '../../core/api.dart';
 import '../../core/data.dart';
-import '../../core/theme.dart';
 import '../../core/widgets.dart';
 
 class AlbumTab extends ConsumerStatefulWidget {
@@ -61,100 +60,106 @@ class _AlbumTabState extends ConsumerState<AlbumTab> {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.safar;
     final albums = ref.watch(albumsProvider(_id));
     final photoCount = widget.trip['photo_count'] as int? ?? 0;
+    final running = _running != null && _running!['status'] != 'failed';
     return RefreshIndicator(
       onRefresh: () => ref.refresh(albumsProvider(_id).future),
-      child: ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 40), children: [
-        Container(
-          padding: const EdgeInsets.all(18),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(18),
-            gradient: const LinearGradient(colors: [Color(0xFF2B1B3D), Color(0xFF5B2A86)]),
-          ),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Row(children: [
-              const Icon(Icons.auto_stories, color: Colors.white),
-              const SizedBox(width: 8),
-              Text('AI album', style: displayFont(size: 22, color: Colors.white)),
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(18, 8, 18, 40),
+        children: [
+          HeroPanel(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Row(children: [
+                IconBox(Icons.auto_stories_outlined, background: palette.surface),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Eyebrow('AI album', color: palette.ember),
+                    Text('Turn photos into a story', style: context.texts.headlineSmall),
+                  ]),
+                ),
+              ]),
+              const SizedBox(height: 12),
+              Text(
+                'Photos from everyone in the trip are grouped by day and place. Blurry shots and duplicates are removed '
+                'on the laptop GPU, the best ones are picked, and AI writes chapter stories and captions.',
+                style: context.texts.bodySmall?.copyWith(height: 1.5),
+              ),
+              const SizedBox(height: 16),
+              if (running) ...[
+                Row(children: [
+                  Expanded(child: Text('${_running!['stage']}', style: context.texts.titleSmall)),
+                  Text('${_running!['progress'] ?? 0}%', style: context.texts.labelMedium),
+                ]),
+                const SizedBox(height: 8),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(99),
+                  child: LinearProgressIndicator(
+                    value: ((_running!['progress'] as int? ?? 0) / 100).clamp(0.02, 1.0),
+                    minHeight: 7,
+                  ),
+                ),
+              ] else ...[
+                if (_running?['status'] == 'failed') ...[
+                  InfoBanner(text: 'Album failed: ${_running!['error']}', icon: Icons.error_outline, tone: ChipTone.rose),
+                  const SizedBox(height: 12),
+                ],
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton.icon(
+                    onPressed: photoCount == 0 ? null : _generate,
+                    icon: const Icon(Icons.auto_awesome, size: 17),
+                    label: Text(photoCount == 0 ? 'Upload photos first' : 'Generate album from $photoCount photos'),
+                  ),
+                ),
+              ],
             ]),
-            const SizedBox(height: 8),
-            const Text(
-              'Your photos from everyone in the trip are grouped by day and place. Blurry shots and duplicates are removed on the GPU, '
-              'the best ones are picked, and AI writes the chapter stories and captions.',
-              style: TextStyle(color: Colors.white70, height: 1.4),
-            ),
-            const SizedBox(height: 14),
-            if (_running != null && _running!['status'] != 'failed') ...[
-              Text('${_running!['stage']}', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
-              const SizedBox(height: 8),
-              ClipRRect(
-                borderRadius: BorderRadius.circular(6),
-                child: LinearProgressIndicator(
-                  value: ((_running!['progress'] as int? ?? 0) / 100).clamp(0.02, 1.0),
-                  minHeight: 8,
-                  backgroundColor: Colors.white24,
-                  color: SafarColors.coral,
-                ),
-              ),
-            ] else ...[
-              if (_running?['status'] == 'failed')
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 10),
-                  child: Text('Failed: ${_running!['error']}', style: const TextStyle(color: Colors.orangeAccent)),
-                ),
-              FilledButton.icon(
-                style: FilledButton.styleFrom(backgroundColor: SafarColors.coral),
-                onPressed: photoCount == 0 ? null : _generate,
-                icon: const Icon(Icons.auto_awesome),
-                label: Text(photoCount == 0 ? 'Upload photos first' : 'Generate album from $photoCount photos'),
-              ),
-            ],
-          ]),
-        ),
-        const SectionTitle('Albums'),
-        albums.when(
-          loading: () => const LinearProgressIndicator(),
-          error: (e, _) => Text('$e'),
-          data: (list) {
-            final ready = list.where((a) => a['status'] == 'ready').toList();
-            if (ready.isEmpty) {
-              return const Text('No albums yet.', style: TextStyle(color: SafarColors.muted));
-            }
-            return Column(children: [
-              for (final a in ready)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 12),
-                  child: Card(
-                    clipBehavior: Clip.antiAlias,
-                    child: InkWell(
+          ),
+          const SizedBox(height: 22),
+          const SectionHeader(eyebrow: 'Ready to share', title: 'Albums'),
+          albums.when(
+            loading: () => const SkeletonBox(height: 100, radius: 22),
+            error: (e, _) => InfoBanner(text: '$e', tone: ChipTone.rose),
+            data: (list) {
+              final ready = list.where((a) => a['status'] == 'ready').toList();
+              if (ready.isEmpty) return Text('No albums yet.', style: context.texts.bodySmall);
+              return Column(children: [
+                for (final a in ready)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: SafarCard(
                       onTap: () => context.push('/album/${a['id']}'),
+                      padding: const EdgeInsets.all(10),
+                      radius: 20,
                       child: Row(children: [
                         SizedBox(
-                          width: 110,
-                          height: 110,
-                          child: NetImage((a['cover'] as Map?)?['thumb_url'] as String?),
+                          width: 84,
+                          height: 84,
+                          child: NetImage((a['cover'] as Map?)?['thumb_url'] as String?, borderRadius: BorderRadius.circular(14)),
                         ),
+                        const SizedBox(width: 12),
                         Expanded(
-                          child: Padding(
-                            padding: const EdgeInsets.all(12),
-                            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                              Text('${a['title']}', style: displayFont(size: 18), maxLines: 2),
-                              const SizedBox(height: 4),
-                              Text('${a['chapter_count']} chapters · ${DateFormat('d MMM, HH:mm').format(DateTime.parse('${a['created_at']}'))}',
-                                  style: const TextStyle(color: SafarColors.muted, fontSize: 13)),
-                            ]),
-                          ),
+                          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                            Text('${a['title']}', maxLines: 2, overflow: TextOverflow.ellipsis, style: context.texts.titleLarge),
+                            const SizedBox(height: 4),
+                            Text(
+                              '${a['chapter_count']} chapters · ${DateFormat('d MMM, HH:mm').format(DateTime.parse('${a['created_at']}'))}',
+                              style: context.texts.bodySmall,
+                            ),
+                          ]),
                         ),
-                        const Padding(padding: EdgeInsets.only(right: 12), child: Icon(Icons.chevron_right)),
+                        Icon(Icons.chevron_right, size: 18, color: palette.faint),
                       ]),
                     ),
                   ),
-                ),
-            ]);
-          },
-        ),
-      ]),
+              ]);
+            },
+          ),
+        ],
+      ),
     );
   }
 }

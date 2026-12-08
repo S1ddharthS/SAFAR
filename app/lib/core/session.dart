@@ -101,3 +101,18 @@ class SessionNotifier extends Notifier<SessionState> {
 }
 
 final sessionProvider = NotifierProvider<SessionNotifier, SessionState>(SessionNotifier.new);
+
+/// Whether the welcome / landing pages have been seen on this device.
+class OnboardingNotifier extends Notifier<bool> {
+  static const _key = 'onboarding_seen';
+
+  @override
+  bool build() => ref.read(prefsProvider).getBool(_key) ?? false;
+
+  Future<void> complete() async {
+    await ref.read(prefsProvider).setBool(_key, true);
+    state = true;
+  }
+}
+
+final onboardingSeenProvider = NotifierProvider<OnboardingNotifier, bool>(OnboardingNotifier.new);

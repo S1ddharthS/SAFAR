@@ -1,0 +1,363 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+
+import '../../core/data.dart';
+import '../../core/session.dart';
+import '../../core/widgets.dart';
+import 'my_trips_screen.dart' show joinWithCode, splitTrips;
+
+class DashboardScreen extends ConsumerWidget {
+  const DashboardScreen({super.key});
+
+  String _greeting() {
+    final hour = DateTime.now().hour;
+    if (hour < 12) return 'Good morning';
+    if (hour < 18) return 'Good afternoon';
+    return 'Good evening';
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final palette = context.safar;
+    final name = ref.watch(sessionProvider).userName;
+    final first = name.trim().isEmpty ? 'traveller' : name.trim().split(RegExp(r'\s+')).first;
+    final trips = ref.watch(myTripsProvider);
+    final requests = ref.watch(myRequestsProvider).valueOrNull;
+    final incoming = ((requests?['incoming'] as List?) ?? const []).map((e) => Json.from(e as Map)).toList();
+
+    Future<void> refresh() async {
+      ref.invalidate(myTripsProvider);
+      ref.invalidate(myRequestsProvider);
+      try {
+        await ref.read(myTripsProvider.future);
+      } catch (_) {/* shown by AsyncView */}
+    }
+
+    return Scaffold(
+      body: SafeArea(
+        bottom: false,
+        child: RefreshIndicator(
+          onRefresh: refresh,
+          child: ListView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.fromLTRB(18, 10, 18, 28),
+            children: [
+              Row(children: [
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    const SafarWordmark(),
+                    const SizedBox(height: 4),
+                    Text('${_greeting()}, $first',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: context.texts.bodySmall?.copyWith(color: palette.muted, fontWeight: FontWeight.w500)),
+                  ]),
+                ),
+                Container(
+                  decoration: BoxDecoration(
+                    color: palette.surface,
+                    shape: BoxShape.circle,
+                    border: Border.all(color: palette.line, width: 0.85),
+                  ),
+                  child: IconButton(
+                    tooltip: 'Join with invite code',
+                    onPressed: () => joinWithCode(context, ref),
+                    icon: const Icon(Icons.vpn_key_outlined, size: 20),
+                  ),
+                ),
+                const SizedBox(width: 4),
+                GestureDetector(
+                  onTap: () => context.go('/profile'),
+                  child: SizedBox(
+                    width: 48,
+                    height: 48,
+                    child: Center(child: SafarAvatar(name: name, size: 38, highlight: true)),
+                  ),
+                ),
+              ]),
+              const SizedBox(height: 18),
+              if (incoming.isNotEmpty) ...[
+                SafarCard(
+                  onTap: () => context.push('/trip/${incoming.first['trip_id']}/people'),
+                  padding: const EdgeInsets.all(14),
+                  radius: 18,
+                  color: palette.jadeSoft,
+                  borderColor: palette.jade.withValues(alpha: 0.3),
+                  child: Row(children: [
+                    IconBox(Icons.waving_hand_outlined, color: palette.jade, background: palette.surface),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Text(
+                          incoming.length == 1
+                              ? '${incoming.first['user']['name']} wants to join'
+                              : '${incoming.length} travellers want to join',
+                          style: context.texts.titleSmall,
+                        ),
+                        Text('${incoming.first['trip_title']} · tap to review',
+                            maxLines: 1, overflow: TextOverflow.ellipsis, style: context.texts.bodySmall),
+                      ]),
+                    ),
+                    Icon(Icons.chevron_right, size: 18, color: palette.jade),
+                  ]),
+                ),
+                const SizedBox(height: 14),
+              ],
+              AsyncView(
+                value: trips,
+                onRetry: () => ref.invalidate(myTripsProvider),
+                skeleton: const SkeletonList(count: 2),
+                builder: (list) {
+                  if (list.isEmpty) return const _EmptyDashboard();
+                  final (upcoming, past) = splitTrips(list);
+                  final hero = upcoming.isNotEmpty ? upcoming.first : list.first;
+                  final others = list.where((t) => t['id'] != hero['id']).take(4).toList();
+                  return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    _TripHero(trip: hero),
+                    const SizedBox(height: 16),
+                    const _QuickActions(),
+                    const SizedBox(height: 22),
+                    if (others.isNotEmpty) ...[
+                      SectionHeader(
+                        title: 'Other journeys',
+                        action: 'All (${list.length})',
+                        onAction: () => context.go('/trips'),
+                      ),
+                      for (final t in others)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 10),
+                          child: TripRow(trip: t, onTap: () => context.push('/trip/${t['id']}')),
+                        ),
+                    ] else
+                      SafarActionTile(
+                        icon: Icons.luggage_outlined,
+                        label: 'All trips (${list.length})',
+                        caption: 'Manage group & solo journeys or start another',
+                        onTap: () => context.go('/trips'),
+                      ),
+                  ]);
+                },
+              ),
+              const SizedBox(height: 16),
+              SafarActionTile(
+                icon: Icons.travel_explore,
+                label: 'Find travel buddies',
+                caption: 'Open trips by travellers looking for company',
+                onTap: () => context.go('/explore'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _QuickActions extends StatelessWidget {
+  const _QuickActions();
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.safar;
+    return Row(children: [
+      Expanded(
+        child: _QuickPill(
+          icon: Icons.auto_awesome_outlined,
+          label: 'Plan with AI',
+          caption: 'Whole trip',
+          accent: palette.ember,
+          tint: palette.emberSoft,
+          onTap: () => context.go('/plan'),
+        ),
+      ),
+      const SizedBox(width: 10),
+      Expanded(
+        child: _QuickPill(
+          icon: Icons.groups_2_outlined,
+          label: 'Join a trip',
+          caption: 'Open trips',
+          accent: palette.jade,
+          tint: palette.jadeSoft,
+          onTap: () => context.go('/explore'),
+        ),
+      ),
+      const SizedBox(width: 10),
+      Expanded(
+        child: _QuickPill(
+          icon: Icons.auto_stories_outlined,
+          label: 'Albums',
+          caption: 'From photos',
+          accent: palette.ink,
+          tint: palette.raised,
+          onTap: () => context.go('/trips'),
+        ),
+      ),
+    ]);
+  }
+}
+
+class _QuickPill extends StatelessWidget {
+  const _QuickPill({
+    required this.icon,
+    required this.label,
+    required this.caption,
+    required this.accent,
+    required this.tint,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final String caption;
+  final Color accent;
+  final Color tint;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => SafarCard(
+        onTap: onTap,
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
+        radius: 18,
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          IconBox(icon, size: 34, color: accent, background: tint),
+          const SizedBox(height: 10),
+          Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: context.texts.titleSmall?.copyWith(fontSize: 13)),
+          const SizedBox(height: 2),
+          Text(caption,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: context.texts.labelSmall?.copyWith(color: context.safar.muted, fontWeight: FontWeight.w500, fontSize: 10.5)),
+        ]),
+      );
+}
+
+class _TripHero extends StatelessWidget {
+  const _TripHero({required this.trip});
+  final Json trip;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.safar;
+    final members = trip['member_count'] as int? ?? 1;
+    final days = dayCount(trip['start_date'], trip['end_date']);
+    final start = parseDate(trip['start_date']);
+    final daysAway = start?.difference(DateTime.now()).inDays;
+    final hasPlan = trip['has_plan'] == true;
+    final (nextTitle, nextReason, nextIcon) = !hasPlan
+        ? ('Generate the plan', 'Let AI build stays, places and food for each day', Icons.auto_awesome_outlined)
+        : daysAway != null && daysAway >= 0
+            ? ('$daysAway days to go', 'Invite friends or open the trip to travellers', Icons.north_east_rounded)
+            : ('Turn photos into an album', 'Upload photos and let AI write the story', Icons.auto_stories_outlined);
+    return HeroPanel(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Expanded(child: Eyebrow('${trip['destination']}', color: palette.ember, maxLines: 1)),
+          if (trip['is_public'] == true) ...[
+            const StatusChip('Open', tone: ChipTone.jade),
+            const SizedBox(width: 6),
+          ],
+          StatusChip(trip['my_role'] == 'owner' ? 'Host' : 'Member', tone: ChipTone.ember),
+        ]),
+        const SizedBox(height: 10),
+        Text('${trip['title']}', style: context.texts.headlineLarge),
+        const SizedBox(height: 6),
+        Wrap(spacing: 10, runSpacing: 4, children: [
+          Row(mainAxisSize: MainAxisSize.min, children: [
+            Icon(Icons.calendar_today_outlined, size: 13, color: palette.muted),
+            const SizedBox(width: 5),
+            Text('${dateRange(trip['start_date'], trip['end_date'])}${days > 0 ? ' · ${days}d' : ''}',
+                style: context.texts.bodySmall),
+          ]),
+          Row(mainAxisSize: MainAxisSize.min, children: [
+            Icon(members <= 1 ? Icons.person_outline : Icons.group_outlined, size: 14, color: palette.muted),
+            const SizedBox(width: 4),
+            Text(members <= 1 ? 'Solo journey' : '$members travellers', style: context.texts.bodySmall),
+          ]),
+        ]),
+        const SizedBox(height: 14),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 11),
+          decoration: BoxDecoration(
+            color: palette.surface.withValues(alpha: 0.9),
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: palette.line, width: 0.8),
+          ),
+          child: Row(children: [
+            IconBox(nextIcon, size: 28),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(nextTitle, maxLines: 1, overflow: TextOverflow.ellipsis, style: context.texts.titleSmall),
+                Text(nextReason, maxLines: 1, overflow: TextOverflow.ellipsis, style: context.texts.bodySmall),
+              ]),
+            ),
+          ]),
+        ),
+        const SizedBox(height: 16),
+        Row(children: [
+          Expanded(
+            child: FilledButton.icon(
+              onPressed: () => context.push('/trip/${trip['id']}'),
+              icon: const Icon(Icons.arrow_forward_rounded, size: 17),
+              label: const Text('Open trip'),
+            ),
+          ),
+          const SizedBox(width: 8),
+          IconButton.filledTonal(
+            tooltip: 'Plan',
+            onPressed: () => context.push('/trip/${trip['id']}/plan'),
+            icon: const Icon(Icons.calendar_month_outlined, size: 19),
+          ),
+          const SizedBox(width: 6),
+          IconButton.filledTonal(
+            tooltip: 'Photos',
+            onPressed: () => context.push('/trip/${trip['id']}/photos'),
+            icon: const Icon(Icons.photo_library_outlined, size: 19),
+          ),
+        ]),
+      ]),
+    );
+  }
+}
+
+class _EmptyDashboard extends StatelessWidget {
+  const _EmptyDashboard();
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.safar;
+    return Container(
+      padding: const EdgeInsets.all(22),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(26),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [palette.emberSoft, palette.surface],
+        ),
+        border: Border.all(color: palette.line),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const Eyebrow('First journey'),
+        const SizedBox(height: 8),
+        Text('Where do you want to go?', style: context.texts.headlineLarge),
+        const SizedBox(height: 8),
+        Text(
+          'Type something like "4 days in Kerala, ₹30k, love nature and food" and SAFAR plans '
+          'stays, places, food and costs for every day.',
+          style: context.texts.bodySmall?.copyWith(height: 1.5),
+        ),
+        const SizedBox(height: 18),
+        Wrap(spacing: 10, runSpacing: 10, children: [
+          FilledButton.icon(
+            onPressed: () => context.go('/plan'),
+            icon: const Icon(Icons.auto_awesome, size: 17),
+            label: const Text('Plan with AI'),
+          ),
+          OutlinedButton(onPressed: () => context.go('/explore'), child: const Text('Join an open trip')),
+        ]),
+      ]),
+    );
+  }
+}

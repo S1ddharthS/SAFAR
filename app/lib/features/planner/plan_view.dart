@@ -4,34 +4,25 @@ import 'package:latlong2/latlong.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/data.dart';
-import '../../core/theme.dart';
 import '../../core/widgets.dart';
 
-IconData iconForType(String type) {
-  switch (type) {
-    case 'food':
-      return Icons.restaurant;
-    case 'stay':
-      return Icons.hotel;
-    case 'transport':
-      return Icons.directions_car;
-    case 'nature':
-      return Icons.park;
-    case 'shopping':
-      return Icons.shopping_bag;
-    case 'activity':
-      return Icons.local_activity;
-    default:
-      return Icons.photo_camera;
-  }
-}
+IconData iconForType(String type) => switch (type) {
+      'food' => Icons.restaurant,
+      'stay' => Icons.hotel,
+      'transport' => Icons.directions_car,
+      'nature' => Icons.park,
+      'shopping' => Icons.shopping_bag,
+      'activity' => Icons.local_activity,
+      _ => Icons.photo_camera,
+    };
 
-/// Full read-only view of an AI plan: overview, day-by-day timeline, stays, budget and a map.
+void _openUrl(String url) => launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+
+/// Read-only view of an AI plan: overview, one screen per day, and a map.
 class PlanView extends StatefulWidget {
-  const PlanView({super.key, required this.plan, this.header, this.bottomPadding = 100});
+  const PlanView({super.key, required this.plan, this.bottomPadding = 100});
 
   final Json plan;
-  final Widget? header;
   final double bottomPadding;
 
   @override
@@ -41,44 +32,36 @@ class PlanView extends StatefulWidget {
 class _PlanViewState extends State<PlanView> {
   int _tab = 0; // 0 = overview, 1..n = day, n+1 = map
 
-  List<Json> get _days => ((widget.plan['days'] as List?) ?? const []).map((e) => Json.from(e as Map)).toList();
-
   @override
   Widget build(BuildContext context) {
-    final days = _days;
-    final tabs = ['Overview', for (final d in days) 'Day ${d['day']}', 'Map'];
-    if (_tab >= tabs.length) _tab = 0;
-    Widget body;
+    final days = ((widget.plan['days'] as List?) ?? const []).map((e) => Json.from(e as Map)).toList();
+    final mapIndex = days.length + 1;
+    if (_tab > mapIndex) _tab = 0;
+    final Widget body;
     if (_tab == 0) {
-      body = _Overview(plan: widget.plan);
-    } else if (_tab == tabs.length - 1) {
+      body = _Overview(plan: widget.plan, onDay: (d) => setState(() => _tab = d));
+    } else if (_tab == mapIndex) {
       body = PlanMap(days: days);
     } else {
       body = _DayTimeline(day: days[_tab - 1], currency: '${widget.plan['currency'] ?? 'INR'}');
     }
-    final isMap = _tab == tabs.length - 1;
-    return Column(children: [
-      if (widget.header != null) widget.header!,
-      SizedBox(
-        height: 46,
-        child: ListView.separated(
-          scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-          itemCount: tabs.length,
-          separatorBuilder: (_, __) => const SizedBox(width: 8),
-          itemBuilder: (context, i) => ChoiceChip(
-            label: Text(tabs[i]),
-            selected: i == _tab,
-            onSelected: (_) => setState(() => _tab = i),
-            avatar: i == tabs.length - 1 ? const Icon(Icons.map_outlined, size: 16) : null,
-          ),
-        ),
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      SafarSegmentedBar<int>(
+        padding: const EdgeInsets.fromLTRB(18, 4, 18, 10),
+        selected: _tab,
+        onSelected: (i) => setState(() => _tab = i),
+        items: [
+          const SafarTabItem(value: 0, label: 'Overview', icon: Icons.dashboard_outlined),
+          for (var i = 0; i < days.length; i++) SafarTabItem(value: i + 1, label: 'Day ${days[i]['day']}'),
+          SafarTabItem(value: mapIndex, label: 'Map', icon: Icons.map_outlined),
+        ],
       ),
       Expanded(
-        child: isMap
+        child: _tab == mapIndex
             ? body
             : SingleChildScrollView(
-                padding: EdgeInsets.fromLTRB(16, 8, 16, widget.bottomPadding),
+                key: PageStorageKey(_tab),
+                padding: EdgeInsets.fromLTRB(18, 4, 18, widget.bottomPadding),
                 child: body,
               ),
       ),
@@ -87,11 +70,13 @@ class _PlanViewState extends State<PlanView> {
 }
 
 class _Overview extends StatelessWidget {
-  const _Overview({required this.plan});
+  const _Overview({required this.plan, required this.onDay});
   final Json plan;
+  final ValueChanged<int> onDay;
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.safar;
     final currency = '${plan['currency'] ?? 'INR'}';
     final budget = Json.from((plan['budget_breakdown'] as Map?) ?? const {});
     final stays = ((plan['stays'] as List?) ?? const []).map((e) => Json.from(e as Map)).toList();
@@ -100,104 +85,143 @@ class _Overview extends StatelessWidget {
     List<String> strings(String key) => ((plan[key] as List?) ?? const []).map((e) => '$e').toList();
 
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Text('${plan['title'] ?? ''}', style: displayFont(size: 26)),
-      const SizedBox(height: 6),
-      Text('${plan['summary'] ?? ''}', style: const TextStyle(color: SafarColors.muted, height: 1.45)),
-      const SizedBox(height: 10),
-      Wrap(spacing: 6, runSpacing: 6, children: [
-        Pill('${days.length} days', icon: Icons.calendar_month_outlined),
-        Pill('${plan['travellers'] ?? 1} travellers', icon: Icons.group_outlined),
-        if (budget['total'] != null) Pill('≈ ${money(budget['total'] as num, currency)} total', icon: Icons.payments_outlined, color: SafarColors.coral),
-        if ('${plan['region'] ?? ''}'.isNotEmpty) Pill('${plan['region']}', icon: Icons.place_outlined, color: Colors.indigo),
-      ]),
-      const SectionTitle('Day by day'),
+      HeroPanel(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Eyebrow('${plan['destination'] ?? plan['region'] ?? 'Your trip'}', color: palette.ember),
+          const SizedBox(height: 8),
+          Text('${plan['title'] ?? ''}', style: context.texts.headlineLarge),
+          const SizedBox(height: 8),
+          Text('${plan['summary'] ?? ''}', style: context.texts.bodySmall?.copyWith(height: 1.5)),
+          const SizedBox(height: 12),
+          Wrap(spacing: 6, runSpacing: 6, children: [
+            StatusChip('${days.length} days', icon: Icons.calendar_month_outlined),
+            StatusChip('${plan['travellers'] ?? 1} travellers', icon: Icons.group_outlined),
+            if (budget['total'] != null)
+              StatusChip('≈ ${money(budget['total'] as num, currency)}', tone: ChipTone.ember, icon: Icons.payments_outlined),
+          ]),
+        ]),
+      ),
+      const SizedBox(height: 22),
+      const SectionHeader(eyebrow: 'Schedule', title: 'Day by day'),
       for (final d in days)
         Padding(
-          padding: const EdgeInsets.only(bottom: 8),
-          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            CircleAvatar(
-              radius: 14,
-              backgroundColor: SafarColors.forDay(d['day'] as int),
-              child: Text('${d['day']}', style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700)),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text('${d['title']}', style: const TextStyle(fontWeight: FontWeight.w600)),
-                Text(
-                  ((d['items'] as List?) ?? const [])
-                      .where((i) => (i as Map)['type'] != 'transport')
-                      .map((i) => (i as Map)['name'])
-                      .take(4)
-                      .join(' · '),
-                  style: const TextStyle(color: SafarColors.muted, fontSize: 13),
-                ),
-              ]),
-            ),
-          ]),
+          padding: const EdgeInsets.only(bottom: 10),
+          child: SafarCard(
+            onTap: () => onDay(days.indexOf(d) + 1),
+            padding: const EdgeInsets.all(14),
+            radius: 18,
+            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              _DayBadge(day: d['day'] as int? ?? 1),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text('${d['title']}', style: context.texts.titleSmall),
+                  const SizedBox(height: 2),
+                  Text(
+                    ((d['items'] as List?) ?? const [])
+                        .where((i) => (i as Map)['type'] != 'transport')
+                        .map((i) => (i as Map)['name'])
+                        .take(4)
+                        .join(' · '),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: context.texts.bodySmall,
+                  ),
+                ]),
+              ),
+              Icon(Icons.chevron_right, size: 18, color: palette.faint),
+            ]),
+          ),
         ),
       if (stays.isNotEmpty) ...[
-        const SectionTitle('Where to stay'),
+        const SizedBox(height: 12),
+        const SectionHeader(eyebrow: 'Stays', title: 'Where to stay'),
         for (final s in stays)
-          Card(
-            margin: const EdgeInsets.only(bottom: 8),
-            child: ListTile(
-              leading: const CircleAvatar(child: Icon(Icons.hotel, size: 20)),
-              title: Text('${s['name']}', style: const TextStyle(fontWeight: FontWeight.w600)),
-              subtitle: Text('${s['area']} · ${s['nights']} night(s) · ${s['category']}\n${s['why']}'),
-              isThreeLine: true,
-              trailing: Text('${money(s['price_per_night'] as num?, currency)}\n/night',
-                  textAlign: TextAlign.right, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 12)),
-              onTap: () => launchUrl(
-                Uri.parse('https://www.google.com/maps/search/?api=1&query=${Uri.encodeComponent('${s['name']}, ${s['area']}')}'),
-                mode: LaunchMode.externalApplication,
-              ),
+          Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: SafarCard(
+              onTap: () => _openUrl(
+                  'https://www.google.com/maps/search/?api=1&query=${Uri.encodeComponent('${s['name']}, ${s['area']}')}'),
+              padding: const EdgeInsets.all(14),
+              radius: 18,
+              child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                const IconBox(Icons.hotel_outlined),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text('${s['name']}', style: context.texts.titleSmall),
+                    Text('${s['area']} · ${s['nights']} night(s) · ${s['category']}', style: context.texts.bodySmall),
+                    if ('${s['why'] ?? ''}'.isNotEmpty) ...[
+                      const SizedBox(height: 4),
+                      Text('${s['why']}', style: context.texts.bodySmall?.copyWith(color: palette.ink)),
+                    ],
+                  ]),
+                ),
+                const SizedBox(width: 8),
+                Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                  Text(money(s['price_per_night'] as num?, currency), style: context.texts.titleSmall),
+                  Text('/night', style: context.texts.labelSmall),
+                ]),
+              ]),
             ),
           ),
       ],
       if (budget.isNotEmpty) ...[
-        const SectionTitle('Budget estimate'),
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(14),
-            child: Column(children: [
-              for (final key in ['stay', 'food', 'transport', 'activities'])
-                if (budget[key] != null) _BudgetRow(label: key, value: budget[key] as num, total: (budget['total'] as num?) ?? 1, currency: currency),
-              const Divider(),
-              Row(children: [
-                const Expanded(child: Text('Total (whole group)', style: TextStyle(fontWeight: FontWeight.w700))),
-                Text(money(budget['total'] as num?, currency), style: const TextStyle(fontWeight: FontWeight.w700)),
-              ]),
+        const SizedBox(height: 12),
+        const SectionHeader(eyebrow: 'Money', title: 'Budget estimate'),
+        SafarCard(
+          child: Column(children: [
+            for (final key in ['stay', 'food', 'transport', 'activities'])
+              if (budget[key] != null)
+                _BudgetRow(label: key, value: budget[key] as num, total: (budget['total'] as num?) ?? 1, currency: currency),
+            const Divider(height: 22),
+            Row(children: [
+              Expanded(child: Text('Total (whole group)', style: context.texts.titleSmall)),
+              Text(money(budget['total'] as num?, currency), style: context.texts.titleLarge),
             ]),
-          ),
+          ]),
         ),
       ],
       if ('${plan['getting_there'] ?? ''}'.isNotEmpty) ...[
-        const SectionTitle('Getting there & around'),
-        Text('${plan['getting_there']}', style: const TextStyle(height: 1.45)),
+        const SizedBox(height: 22),
+        const SectionHeader(eyebrow: 'Transport', title: 'Getting there & around'),
+        Text('${plan['getting_there']}', style: context.texts.bodyMedium?.copyWith(height: 1.5)),
         for (final t in strings('transport_tips')) _Bullet(t),
       ],
       if (strings('packing_tips').isNotEmpty) ...[
-        const SectionTitle('Pack this'),
-        Wrap(spacing: 6, runSpacing: 6, children: [for (final p in strings('packing_tips')) Chip(label: Text(p))]),
+        const SizedBox(height: 22),
+        const SectionHeader(eyebrow: 'Checklist', title: 'Pack this'),
+        Wrap(spacing: 6, runSpacing: 6, children: [for (final p in strings('packing_tips')) StatusChip(p)]),
       ],
       if ('${plan['best_time_note'] ?? ''}'.isNotEmpty) ...[
-        const SectionTitle('Best time to go'),
-        Text('${plan['best_time_note']}', style: const TextStyle(height: 1.45)),
+        const SizedBox(height: 22),
+        const SectionHeader(eyebrow: 'Season', title: 'Best time to go'),
+        Text('${plan['best_time_note']}', style: context.texts.bodyMedium?.copyWith(height: 1.5)),
       ],
-      const SizedBox(height: 18),
-      Row(children: [
-        const Icon(Icons.info_outline, size: 16, color: SafarColors.muted),
-        const SizedBox(width: 6),
-        Expanded(
-          child: Text(
-            '${meta['disclaimer'] ?? 'AI-suggested plan. Verify before booking.'}'
+      const SizedBox(height: 22),
+      InfoBanner(
+        text: '${meta['disclaimer'] ?? 'AI-suggested plan. Verify before booking.'}'
             '${meta['provider'] != null ? '  ·  by ${meta['provider']}' : ''}',
-            style: const TextStyle(color: SafarColors.muted, fontSize: 12),
-          ),
-        ),
-      ]),
+        icon: Icons.info_outline,
+      ),
     ]);
+  }
+}
+
+class _DayBadge extends StatelessWidget {
+  const _DayBadge({required this.day});
+  final int day;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = context.safar.day(day);
+    return Container(
+      width: 36,
+      height: 36,
+      decoration: BoxDecoration(color: color.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(11)),
+      alignment: Alignment.center,
+      child: Text('$day', style: TextStyle(fontFamily: kSerif, fontWeight: FontWeight.w700, fontSize: 16, color: color)),
+    );
   }
 }
 
@@ -212,18 +236,19 @@ class _BudgetRow extends StatelessWidget {
   Widget build(BuildContext context) => Padding(
         padding: const EdgeInsets.symmetric(vertical: 5),
         child: Row(children: [
-          SizedBox(width: 86, child: Text(label[0].toUpperCase() + label.substring(1))),
+          SizedBox(width: 86, child: Text(titleCase(label), style: context.texts.bodySmall)),
           Expanded(
             child: ClipRRect(
-              borderRadius: BorderRadius.circular(6),
+              borderRadius: BorderRadius.circular(99),
               child: LinearProgressIndicator(
                 value: total == 0 ? 0 : (value / total).clamp(0, 1).toDouble(),
-                minHeight: 8,
-                backgroundColor: SafarColors.line,
+                minHeight: 6,
+                backgroundColor: context.safar.raised,
+                color: context.safar.jade,
               ),
             ),
           ),
-          SizedBox(width: 90, child: Text(money(value, currency), textAlign: TextAlign.right)),
+          SizedBox(width: 90, child: Text(money(value, currency), textAlign: TextAlign.right, style: context.texts.labelMedium)),
         ]),
       );
 }
@@ -236,8 +261,8 @@ class _Bullet extends StatelessWidget {
   Widget build(BuildContext context) => Padding(
         padding: const EdgeInsets.only(top: 6),
         child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const Text('•  ', style: TextStyle(color: SafarColors.teal, fontWeight: FontWeight.w700)),
-          Expanded(child: Text(text, style: const TextStyle(height: 1.4))),
+          Text('•  ', style: TextStyle(color: context.safar.ember, fontWeight: FontWeight.w700)),
+          Expanded(child: Text(text, style: context.texts.bodyMedium?.copyWith(height: 1.45))),
         ]),
       );
 }
@@ -250,26 +275,21 @@ class _DayTimeline extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final items = ((day['items'] as List?) ?? const []).map((e) => Json.from(e as Map)).toList();
-    final color = SafarColors.forDay(day['day'] as int);
+    final color = context.safar.day(day['day'] as int? ?? 1);
     final date = parseDate(day['date']);
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Text('Day ${day['day']}${date != null ? ' · ${dateRange(day['date'], null)}' : ''}',
-          style: TextStyle(color: color, fontWeight: FontWeight.w700)),
-      const SizedBox(height: 2),
-      Text('${day['title']}', style: displayFont(size: 24)),
-      if ('${day['base'] ?? ''}'.isNotEmpty)
-        Padding(
-          padding: const EdgeInsets.only(top: 4),
-          child: Text('Night in ${day['base']}', style: const TextStyle(color: SafarColors.muted)),
-        ),
-      const SizedBox(height: 14),
+      Eyebrow('Day ${day['day']}${date != null ? ' · ${dateRange(day['date'], null)}' : ''}', color: color),
+      const SizedBox(height: 6),
+      Text('${day['title']}', style: context.texts.displaySmall),
+      if ('${day['base'] ?? ''}'.isNotEmpty) ...[
+        const SizedBox(height: 6),
+        StatusChip('Night in ${day['base']}', icon: Icons.nights_stay_outlined),
+      ],
+      const SizedBox(height: 18),
       for (var i = 0; i < items.length; i++)
         IntrinsicHeight(
           child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            SizedBox(
-              width: 52,
-              child: Text('${items[i]['time']}', style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
-            ),
+            SizedBox(width: 48, child: Text('${items[i]['time']}', style: context.texts.labelMedium)),
             Column(children: [
               Container(
                 width: 30,
@@ -277,12 +297,12 @@ class _DayTimeline extends StatelessWidget {
                 decoration: BoxDecoration(color: color.withValues(alpha: 0.12), shape: BoxShape.circle),
                 child: Icon(iconForType('${items[i]['type']}'), size: 16, color: color),
               ),
-              if (i < items.length - 1) Expanded(child: Container(width: 2, color: color.withValues(alpha: 0.2))),
+              if (i < items.length - 1) Expanded(child: Container(width: 1.5, color: color.withValues(alpha: 0.25))),
             ]),
             const SizedBox(width: 10),
             Expanded(
               child: Padding(
-                padding: const EdgeInsets.only(bottom: 18),
+                padding: const EdgeInsets.only(bottom: 14),
                 child: _ItemCard(item: items[i], currency: currency),
               ),
             ),
@@ -301,33 +321,36 @@ class _ItemCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final cost = item['est_cost'] as num? ?? 0;
     final minutes = item['duration_min'] as num? ?? 0;
-    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Text('${item['name']}', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
-      Text('${item['area']}', style: const TextStyle(color: SafarColors.muted, fontSize: 13)),
-      const SizedBox(height: 4),
-      Text('${item['description']}', style: const TextStyle(height: 1.4)),
-      if ('${item['tip'] ?? ''}'.isNotEmpty)
-        Container(
-          margin: const EdgeInsets.only(top: 6),
-          padding: const EdgeInsets.all(8),
-          decoration: BoxDecoration(color: const Color(0xFFFFF4E5), borderRadius: BorderRadius.circular(10)),
-          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            const Icon(Icons.lightbulb_outline, size: 15, color: Color(0xFFB26A00)),
-            const SizedBox(width: 6),
-            Expanded(child: Text('${item['tip']}', style: const TextStyle(fontSize: 13, color: Color(0xFF7A4A00)))),
-          ]),
-        ),
-      const SizedBox(height: 6),
-      Wrap(spacing: 6, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
-        if (minutes > 0) Pill(minutes >= 60 ? '${(minutes / 60).toStringAsFixed(minutes % 60 == 0 ? 0 : 1)} h' : '$minutes min', icon: Icons.schedule),
-        Pill(cost == 0 ? 'Free' : money(cost, currency), icon: Icons.payments_outlined, color: SafarColors.coral),
-        if ('${item['maps_url'] ?? ''}'.isNotEmpty)
-          InkWell(
-            onTap: () => launchUrl(Uri.parse('${item['maps_url']}'), mode: LaunchMode.externalApplication),
-            child: const Pill('Open in Maps', icon: Icons.near_me_outlined, color: Colors.indigo),
-          ),
+    final maps = '${item['maps_url'] ?? ''}';
+    return SafarCard(
+      padding: const EdgeInsets.all(14),
+      radius: 18,
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text('${item['name']}', style: context.texts.titleSmall),
+        Text('${item['area']}', style: context.texts.bodySmall),
+        const SizedBox(height: 6),
+        Text('${item['description']}', style: context.texts.bodyMedium?.copyWith(height: 1.45)),
+        if ('${item['tip'] ?? ''}'.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          InfoBanner(text: '${item['tip']}', icon: Icons.lightbulb_outline, tone: ChipTone.ember),
+        ],
+        const SizedBox(height: 10),
+        Wrap(spacing: 6, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
+          if (minutes > 0)
+            StatusChip(
+              minutes >= 60 ? '${(minutes / 60).toStringAsFixed(minutes % 60 == 0 ? 0 : 1)} h' : '$minutes min',
+              icon: Icons.schedule,
+            ),
+          StatusChip(cost == 0 ? 'Free' : money(cost, currency), tone: ChipTone.ember, icon: Icons.payments_outlined),
+          if (maps.isNotEmpty)
+            InkWell(
+              borderRadius: BorderRadius.circular(99),
+              onTap: () => _openUrl(maps),
+              child: StatusChip('Open in Maps', tone: ChipTone.jade, icon: Icons.near_me_outlined),
+            ),
+        ]),
       ]),
-    ]);
+    );
   }
 }
 
@@ -338,15 +361,15 @@ class PlanMap extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.safar;
     final markers = <Marker>[];
     final lines = <Polyline>[];
     final points = <LatLng>[];
     for (final day in days) {
-      final color = SafarColors.forDay(day['day'] as int);
+      final color = palette.day(day['day'] as int? ?? 1);
       final dayPoints = <LatLng>[];
-      final items = ((day['items'] as List?) ?? const []).map((e) => Json.from(e as Map));
       var n = 0;
-      for (final item in items) {
+      for (final item in ((day['items'] as List?) ?? const []).map((e) => Json.from(e as Map))) {
         final lat = (item['lat'] as num?)?.toDouble();
         final lon = (item['lon'] as num?)?.toDouble();
         if (lat == null || lon == null || (lat == 0 && lon == 0) || item['type'] == 'transport') continue;
@@ -378,7 +401,11 @@ class PlanMap extends StatelessWidget {
       }
     }
     if (points.isEmpty) {
-      return const EmptyState(icon: Icons.map_outlined, title: 'No map pins yet', message: 'Locations appear once the plan has coordinates.');
+      return const SafarEmpty(
+        icon: Icons.map_outlined,
+        title: 'No map pins yet',
+        message: 'Locations appear once the plan has coordinates.',
+      );
     }
     final camera = points.length == 1
         ? MapOptions(initialCenter: points.first, initialZoom: 12)
@@ -396,20 +423,26 @@ class PlanMap extends StatelessWidget {
         ],
       ),
       Positioned(
-        left: 12,
-        top: 12,
-        child: Card(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              for (final d in days)
-                Row(mainAxisSize: MainAxisSize.min, children: [
-                  CircleAvatar(radius: 5, backgroundColor: SafarColors.forDay(d['day'] as int)),
+        left: 14,
+        top: 6,
+        child: SafarCard(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          radius: 16,
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            for (final d in days)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 1.5),
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  Container(
+                    width: 9,
+                    height: 9,
+                    decoration: BoxDecoration(color: palette.day(d['day'] as int? ?? 1), shape: BoxShape.circle),
+                  ),
                   const SizedBox(width: 6),
-                  Text('Day ${d['day']}', style: const TextStyle(fontSize: 12)),
+                  Text('Day ${d['day']}', style: context.texts.labelMedium),
                 ]),
-            ]),
-          ),
+              ),
+          ]),
         ),
       ),
     ]);
