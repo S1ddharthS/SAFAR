@@ -58,7 +58,8 @@ def trip_summary(db: Session, trip: Trip, viewer_id: str | None = None) -> dict:
         "has_plan": bool(trip.plan_json),
         "lat": trip.lat,
         "lon": trip.lon,
-        "cover_url": upload_url(cover.thumb_path) if cover else "",
+        "cover_url": upload_url(cover.thumb_path) if cover else (trip.cover_image_url or ""),
+        "cover_credit": "" if cover else (trip.cover_credit or ""),
         "host": user_public(trip.owner),
         "created_at": trip.created_at.isoformat(),
     }

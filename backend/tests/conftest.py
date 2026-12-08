@@ -12,6 +12,8 @@ os.environ.update(
     MODEL_DIR=str(_tmp / "models"),
     ENABLE_VISION="false",
     ENABLE_GEOCODING="false",
+    ENABLE_COVERS="false",
+    UNSPLASH_ACCESS_KEY="",
     SEED_DEMO="false",
     GEMINI_API_KEY="",
     SUPABASE_URL="",

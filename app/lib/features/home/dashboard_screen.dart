@@ -261,6 +261,10 @@ class _TripHero extends StatelessWidget {
             : ('Turn photos into an album', 'Upload photos and let AI write the story', Icons.auto_stories_outlined);
     return HeroPanel(
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        if ('${trip['cover_url'] ?? ''}'.isNotEmpty) ...[
+          GestureDetector(onTap: () => context.push('/trip/${trip['id']}'), child: TripCover(trip: trip, height: 160)),
+          const SizedBox(height: 14),
+        ],
         Row(children: [
           Expanded(child: Eyebrow('${trip['destination']}', color: palette.ember, maxLines: 1)),
           if (trip['is_public'] == true) ...[

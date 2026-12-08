@@ -50,7 +50,12 @@ def get_db() -> Iterator[Session]:
 # Columns added after the first release. create_all() only creates missing
 # tables, so existing databases get these via ALTER TABLE on startup.
 _ADDED_COLUMNS = {
-    "trips": {"discoverable": "BOOLEAN NOT NULL DEFAULT FALSE"},
+    "trips": {
+        "discoverable": "BOOLEAN NOT NULL DEFAULT FALSE",
+        "cover_image_url": "VARCHAR(600) NOT NULL DEFAULT ''",
+        "cover_credit": "VARCHAR(200) NOT NULL DEFAULT ''",
+        "cover_source": "VARCHAR(16) NOT NULL DEFAULT ''",
+    },
     "trip_members": {"last_read_at": "DATETIME"},
 }
 

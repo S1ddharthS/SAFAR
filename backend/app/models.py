@@ -62,6 +62,10 @@ class Trip(Base):
     lon: Mapped[float | None] = mapped_column(Float, nullable=True)
     # Private trip that still shows up in other travellers' "going your way" matches.
     discoverable: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Stock cover (Unsplash / Wikipedia) shown until members upload their own photos.
+    cover_image_url: Mapped[str] = mapped_column(String(600), default="")
+    cover_credit: Mapped[str] = mapped_column(String(200), default="")
+    cover_source: Mapped[str] = mapped_column(String(16), default="")  # unsplash|wikipedia|none
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
     owner: Mapped[User] = relationship()

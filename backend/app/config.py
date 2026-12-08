@@ -42,6 +42,8 @@ class Settings:
         "NOMINATIM_USER_AGENT", "SAFAR-PBL-student-project/2.0"
     )
     enable_geocoding: bool = _bool("ENABLE_GEOCODING", True)
+    enable_covers: bool = _bool("ENABLE_COVERS", True)
+    unsplash_access_key: str = os.getenv("UNSPLASH_ACCESS_KEY", "").strip()
 
 
 settings = Settings()

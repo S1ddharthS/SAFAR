@@ -102,6 +102,7 @@ def create_trip(
     db.refresh(trip)
     if trip.plan_json or trip.lat is None:
         background.add_task(pipelines.verify_plan_locations, trip.id)
+    background.add_task(pipelines.fetch_cover, trip.id)
     return trip_detail(db, trip, user.id)
 
 
@@ -133,6 +134,8 @@ def update_trip(
     if plan is not None:
         _apply_plan_fields(trip, plan)
         background.add_task(pipelines.verify_plan_locations, trip.id)
+    if "destination" in data:
+        background.add_task(pipelines.fetch_cover, trip.id, True)
     if {"is_public", "discoverable", "start_date", "end_date", "destination"} & data.keys():
         db.flush()
         _announce(db, trip)

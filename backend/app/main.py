@@ -8,7 +8,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse, RedirectResponse
 from fastapi.middleware.cors import CORSMiddleware
 
-from app import ai, vision
+from app import ai, pipelines, vision
 from app.config import settings
 from app.db import Base, SessionLocal, engine, ensure_columns, lock_down_tables
 from app.routers import (
@@ -43,6 +43,8 @@ async def lifespan(_: FastAPI):
         with SessionLocal() as db:
             seed(db)
             seed_extras(db)
+    # Stock cover photos for trips that don't have one yet.
+    threading.Thread(target=pipelines.backfill_covers, daemon=True).start()
     if settings.enable_vision:
         # Load CLIP in the background so the server starts instantly.
         threading.Thread(target=vision.warm_up, daemon=True).start()

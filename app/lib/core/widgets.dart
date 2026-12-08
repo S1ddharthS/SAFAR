@@ -788,6 +788,48 @@ class SafarSegmentedBar<T> extends StatelessWidget {
 
 // ---------------------------------------------------------------- trips
 
+/// Trip cover: the group's best photo, or a stock photo with its credit.
+class TripCover extends StatelessWidget {
+  const TripCover({super.key, required this.trip, this.height = 150, this.radius = 18, this.showCredit = true});
+  final Map<String, dynamic> trip;
+  final double height;
+  final double radius;
+  final bool showCredit;
+
+  @override
+  Widget build(BuildContext context) {
+    final url = '${trip['cover_url'] ?? ''}';
+    final credit = '${trip['cover_credit'] ?? ''}';
+    if (url.isEmpty) return const SizedBox.shrink();
+    return SizedBox(
+      height: height,
+      width: double.infinity,
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(radius),
+        child: Stack(fit: StackFit.expand, children: [
+          NetImage(url, label: '${trip['destination'] ?? ''}'),
+          if (showCredit && credit.isNotEmpty)
+            Positioned(
+              right: 8,
+              bottom: 8,
+              child: Container(
+                constraints: const BoxConstraints(maxWidth: 240),
+                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.45), borderRadius: BorderRadius.circular(8)),
+                child: Text(
+                  'Photo: $credit',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(color: Colors.white, fontSize: 9.5, fontWeight: FontWeight.w500),
+                ),
+              ),
+            ),
+        ]),
+      ),
+    );
+  }
+}
+
 /// Compact trip row (dashboard "other journeys", trips list).
 class TripRow extends StatelessWidget {
   const TripRow({super.key, required this.trip, required this.onTap});
@@ -805,14 +847,21 @@ class TripRow extends StatelessWidget {
       padding: const EdgeInsets.all(14),
       radius: 18,
       child: Row(children: [
-        Container(
-          width: 44,
-          height: 44,
-          decoration: BoxDecoration(color: palette.emberSoft, borderRadius: BorderRadius.circular(13)),
-          alignment: Alignment.center,
-          child: Text(initial,
-              style: TextStyle(fontFamily: kSerif, fontSize: 19, fontWeight: FontWeight.w600, color: palette.ember)),
-        ),
+        if ('${trip['cover_url'] ?? ''}'.isNotEmpty)
+          SizedBox(
+            width: 48,
+            height: 48,
+            child: NetImage('${trip['cover_url']}', label: initial, borderRadius: BorderRadius.circular(13)),
+          )
+        else
+          Container(
+            width: 48,
+            height: 48,
+            decoration: BoxDecoration(color: palette.emberSoft, borderRadius: BorderRadius.circular(13)),
+            alignment: Alignment.center,
+            child: Text(initial,
+                style: TextStyle(fontFamily: kSerif, fontSize: 19, fontWeight: FontWeight.w600, color: palette.ember)),
+          ),
         const SizedBox(width: 12),
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -856,6 +905,20 @@ class TripCard extends StatelessWidget {
               label: '${trip['destination'] ?? ''}',
               borderRadius: const BorderRadius.vertical(top: Radius.circular(21)),
             ),
+            if ('${trip['cover_credit'] ?? ''}'.isNotEmpty)
+              Positioned(
+                right: 8,
+                bottom: 8,
+                child: Container(
+                  constraints: const BoxConstraints(maxWidth: 220),
+                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                  decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.45), borderRadius: BorderRadius.circular(8)),
+                  child: Text('Photo: ${trip['cover_credit']}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(color: Colors.white, fontSize: 9.5, fontWeight: FontWeight.w500)),
+                ),
+              ),
             Positioned(
               left: 12,
               top: 12,

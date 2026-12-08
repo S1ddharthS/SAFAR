@@ -320,3 +320,41 @@ def _announce_album(album_id: str, trip_id: str, title: str) -> None:
                     link=f"/album/{album_id}")
         system_message(db, trip_id, f"📖 New album ready: {title}")
         db.commit()
+
+
+# --------------------------------------------------------------------------- cover photos
+
+
+def fetch_cover(trip_id: str, force: bool = False) -> None:
+    """Find a stock cover for a trip (Unsplash, else Wikipedia). Never raises."""
+    from app import covers
+
+    with SessionLocal() as db:
+        trip = db.get(Trip, trip_id)
+        if trip is None or (trip.cover_image_url and not force):
+            return
+        destination, region, plan = trip.destination, trip.region, trip.plan_json
+    try:
+        found = covers.find_cover(destination, region, plan)
+    except Exception:  # pragma: no cover - network edge cases
+        log.exception("Cover lookup failed for %s", trip_id)
+        return
+    with SessionLocal() as db:
+        trip = db.get(Trip, trip_id)
+        if trip is None:
+            return
+        if found:
+            trip.cover_image_url = found["url"][:600]
+            trip.cover_credit = found["credit"][:200]
+            trip.cover_source = found["source"]
+        else:
+            trip.cover_source = "none"
+        db.commit()
+
+
+def backfill_covers(limit: int = 25) -> None:
+    """Give existing trips a cover. Runs in the background at startup."""
+    with SessionLocal() as db:
+        ids = [t.id for t in db.query(Trip).filter(Trip.cover_source == "").limit(limit)]
+    for trip_id in ids:
+        fetch_cover(trip_id)

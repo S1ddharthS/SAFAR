@@ -167,3 +167,22 @@ def test_weather_assistant_backup_nearby(client, make_user, monkeypatch):
     monkeypatch.setattr(nearby, "search", lambda lat, lon, kind, radius_m=1500: [{"name": "Cafe", "distance_m": 10}])
     assert client.get("/nearby", params={"lat": 9.9, "lon": 76.2, "kind": "cafe"}, headers=a["headers"]).json()[0]["name"] == "Cafe"
     assert client.get("/nearby", params={"lat": 9.9, "lon": 76.2, "kind": "zoo"}, headers=a["headers"]).status_code == 422
+
+
+def test_cover_search_terms():
+    from app.covers import search_terms
+
+    assert search_terms("Munnar", "Kerala, India") == ["Munnar Kerala", "Munnar", "Tourism in Kerala"]
+    assert search_terms("Manali, Himachal Pradesh") == ["Manali Himachal Pradesh", "Manali", "Tourism in Himachal Pradesh"]
+    assert search_terms("Goa", "Goa, India") == ["Goa"]
+
+
+def test_stock_cover_until_own_photos(client, make_user, monkeypatch):
+    from app import covers
+
+    monkeypatch.setattr(covers, "find_cover", lambda d, r="", p=None: {
+        "url": "https://images.example/munnar.jpg", "credit": "Asha · Unsplash", "source": "unsplash", "title": d})
+    a = make_user("Ann")
+    trip = _trip(client, a, title="Hills", destination="Munnar")
+    t = client.get(f"/trips/{trip['id']}", headers=a["headers"]).json()
+    assert t["cover_url"] == "https://images.example/munnar.jpg" and t["cover_credit"] == "Asha · Unsplash"

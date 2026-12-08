@@ -202,6 +202,10 @@ class _HeaderBanner extends StatelessWidget {
     return HeroPanel(
       padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        if ('${trip['cover_url'] ?? ''}'.isNotEmpty) ...[
+          TripCover(trip: trip, height: 170),
+          const SizedBox(height: 14),
+        ],
         Row(children: [
           Expanded(child: Eyebrow('${trip['destination']}', color: palette.ember, maxLines: 2)),
           const SizedBox(width: 8),
@@ -865,6 +869,10 @@ class _PublicPreview extends ConsumerWidget {
       body: ListView(padding: const EdgeInsets.fromLTRB(18, 4, 18, 28), children: [
         HeroPanel(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            if ('${trip['cover_url'] ?? ''}'.isNotEmpty) ...[
+              TripCover(trip: trip, height: 170),
+              const SizedBox(height: 14),
+            ],
             Row(children: [
               Expanded(child: Eyebrow('${trip['destination']}', color: palette.ember, maxLines: 1)),
               StatusChip('$seats seats left', tone: ChipTone.ember, icon: Icons.event_seat_outlined),
