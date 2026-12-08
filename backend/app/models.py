@@ -64,6 +64,10 @@ class Trip(Base):
     discoverable: Mapped[bool] = mapped_column(Boolean, default=False)
     # solo | friends | open. Drives the plan style and which tools the app shows.
     trip_type: Mapped[str] = mapped_column(String(10), default="friends")
+    # planned -> live (host taps "Start trip") -> ended
+    status: Mapped[str] = mapped_column(String(8), default="planned")
+    started_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    ended_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     # Stock cover (Unsplash / Wikipedia) shown until members upload their own photos.
     cover_image_url: Mapped[str] = mapped_column(String(600), default="")
     cover_credit: Mapped[str] = mapped_column(String(200), default="")
@@ -144,6 +148,9 @@ class Photo(Base):
     embedding: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
 
     caption: Mapped[str] = mapped_column(Text, default="")
+    # Set when the photo was added from a place on the live journey.
+    stop_day: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    stop_index: Mapped[int | None] = mapped_column(Integer, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
     user: Mapped[User] = relationship()
@@ -211,6 +218,9 @@ class ChecklistItem(Base):
     assignee_id: Mapped[str | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     done: Mapped[bool] = mapped_column(Boolean, default=False)
     done_by: Mapped[str | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    # Optional: show this item when the group is at a given place of the plan.
+    stop_day: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    stop_name: Mapped[str] = mapped_column(String(200), default="")
     created_by: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
@@ -355,3 +365,26 @@ class PlaceImage(Base):
     title: Mapped[str] = mapped_column(String(200), default="")
     source: Mapped[str] = mapped_column(String(16), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class StopVisit(Base):
+    """One traveller's progress at one place of the plan during a live trip."""
+
+    __tablename__ = "stop_visits"
+    __table_args__ = (UniqueConstraint("trip_id", "user_id", "day", "item_index", name="uq_stop_visit"),)
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    trip_id: Mapped[str] = mapped_column(ForeignKey("trips.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    day: Mapped[int] = mapped_column(Integer)
+    item_index: Mapped[int] = mapped_column(Integer)
+    item_name: Mapped[str] = mapped_column(String(200), default="")
+    status: Mapped[str] = mapped_column(String(8), default="on_way")  # on_way|reached|left|skipped
+    went_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    reached_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    left_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    rating: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    note: Mapped[str] = mapped_column(String(280), default="")
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+    user: Mapped[User] = relationship()

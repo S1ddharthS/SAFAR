@@ -44,6 +44,8 @@ class Settings:
     enable_geocoding: bool = _bool("ENABLE_GEOCODING", True)
     enable_covers: bool = _bool("ENABLE_COVERS", True)
     unsplash_access_key: str = os.getenv("UNSPLASH_ACCESS_KEY", "").strip()
+    # Decides which plan day is "today" during a live trip.
+    trip_tz: str = os.getenv("TRIP_TZ", "Asia/Kolkata")
 
 
 settings = Settings()

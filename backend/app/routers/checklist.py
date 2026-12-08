@@ -24,6 +24,8 @@ def _out(db: Session, item: ChecklistItem) -> dict:
         "assignee": {"id": assignee.id, "name": assignee.name} if assignee else None,
         "done_by": {"id": done_by.id, "name": done_by.name} if done_by else None,
         "created_at": iso(item.created_at),
+        "stop_day": item.stop_day,
+        "stop_name": item.stop_name or "",
     }
 
 
@@ -49,7 +51,8 @@ def add_item(trip_id: str, body: ChecklistIn, user: User = Depends(current_user)
     require_member(db, trip_id, user)
     _check_assignee(db, trip_id, body.assignee_id)
     item = ChecklistItem(
-        trip_id=trip_id, text=body.text.strip(), category=body.category, assignee_id=body.assignee_id, created_by=user.id
+        trip_id=trip_id, text=body.text.strip(), category=body.category, assignee_id=body.assignee_id, created_by=user.id,
+        stop_day=body.stop_day, stop_name=body.stop_name.strip(),
     )
     db.add(item)
     db.commit()

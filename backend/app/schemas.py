@@ -95,6 +95,8 @@ class ChecklistIn(BaseModel):
     text: str = Field(min_length=1, max_length=200)
     category: str = Field(default="todo", pattern="^(packing|booking|todo)$")
     assignee_id: str | None = None
+    stop_day: int | None = Field(default=None, ge=1, le=60)
+    stop_name: str = Field(default="", max_length=200)
 
 
 class ChecklistPatch(BaseModel):
@@ -161,3 +163,13 @@ class ChatTurn(BaseModel):
 
 class AssistantIn(BaseModel):
     messages: list[ChatTurn] = Field(min_length=1, max_length=30)
+
+
+class StopActionIn(BaseModel):
+    lat: float | None = None
+    lon: float | None = None
+
+
+class StopPatch(BaseModel):
+    rating: int | None = Field(default=None, ge=1, le=5)
+    note: str | None = Field(default=None, max_length=280)

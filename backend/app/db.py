@@ -53,11 +53,16 @@ _ADDED_COLUMNS = {
     "trips": {
         "discoverable": "BOOLEAN NOT NULL DEFAULT FALSE",
         "trip_type": "VARCHAR(10) NOT NULL DEFAULT 'friends'",
+        "status": "VARCHAR(8) NOT NULL DEFAULT 'planned'",
+        "started_at": "TIMESTAMP",
+        "ended_at": "TIMESTAMP",
         "cover_image_url": "VARCHAR(600) NOT NULL DEFAULT ''",
         "cover_credit": "VARCHAR(200) NOT NULL DEFAULT ''",
         "cover_source": "VARCHAR(16) NOT NULL DEFAULT ''",
     },
     "trip_members": {"last_read_at": "DATETIME"},
+    "photos": {"stop_day": "INTEGER", "stop_index": "INTEGER"},
+    "checklist_items": {"stop_day": "INTEGER", "stop_name": "VARCHAR(200) NOT NULL DEFAULT ''"},
 }
 
 

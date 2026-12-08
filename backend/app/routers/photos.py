@@ -24,6 +24,17 @@ ALLOWED = {"JPEG": ".jpg", "PNG": ".png", "WEBP": ".webp", "MPO": ".jpg"}
 _MIME = {"JPEG": "image/jpeg", "PNG": "image/png", "WEBP": "image/webp", "MPO": "image/jpeg"}
 
 
+def _plan_stop(trip, day: int | None, index: int | None) -> dict | None:
+    """The plan item a photo was added from, if the tags point at a real one."""
+    if day is None or index is None or not trip.plan_json:
+        return None
+    for d in trip.plan_json.get("days", []):
+        if d.get("day") == day:
+            items = d.get("items", [])
+            return items[index] if 0 <= index < len(items) else None
+    return None
+
+
 @router.post("/trips/{trip_id}/photos", status_code=201)
 async def upload_photos(
     trip_id: str,
@@ -32,6 +43,8 @@ async def upload_photos(
     device_lat: float | None = Form(default=None),
     device_lon: float | None = Form(default=None),
     meta: str | None = Form(default=None),
+    stop_day: int | None = Form(default=None),
+    stop_index: int | None = Form(default=None),
     user: User = Depends(current_user),
     db: Session = Depends(get_db),
 ):
@@ -40,6 +53,7 @@ async def upload_photos(
     the file itself has no EXIF (Android often strips it). device_lat/lon is the phone's
     current position, the last resort before the trip's own location."""
     trip = require_member(db, trip_id, user)
+    stop = _plan_stop(trip, stop_day, stop_index)
     if len(files) > 100:
         raise HTTPException(status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, "Upload at most 100 photos at a time")
     hints: list[dict] = []
@@ -92,6 +106,8 @@ async def upload_photos(
         lat, lon, loc_source = exif["lat"], exif["lon"], "exif"
         if lat is None and _valid_coord(hint.get("lat"), hint.get("lon")):
             lat, lon, loc_source = float(hint["lat"]), float(hint["lon"]), "gallery"
+        if lat is None and stop and stop.get("lat") and stop.get("lon"):
+            lat, lon, loc_source = float(stop["lat"]), float(stop["lon"]), "stop"
         if lat is None and device_lat is not None and device_lon is not None:
             lat, lon, loc_source = device_lat, device_lon, "device"
         if lat is None and trip.lat is not None:
@@ -112,6 +128,9 @@ async def upload_photos(
             location_source=loc_source,
             width=exif["width"],
             height=exif["height"],
+            stop_day=stop_day if stop else None,
+            stop_index=stop_index if stop else None,
+            place_name=str(stop.get("name", ""))[:160] if stop else "",
         )
         db.add(photo)
         saved.append(photo)

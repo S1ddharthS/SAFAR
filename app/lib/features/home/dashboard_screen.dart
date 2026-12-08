@@ -254,7 +254,17 @@ class _TripHero extends StatelessWidget {
     final start = parseDate(trip['start_date']);
     final daysAway = start?.difference(DateTime.now()).inDays;
     final hasPlan = trip['has_plan'] == true;
-    final (nextTitle, nextReason, nextIcon) = !hasPlan
+    final liveNow = trip['status'] == 'live';
+    final today = DateUtils.dateOnly(DateTime.now());
+    final startable = hasPlan &&
+        (trip['status'] ?? 'planned') == 'planned' &&
+        trip['my_role'] == 'owner' &&
+        (start == null || !today.isBefore(DateUtils.dateOnly(start).subtract(const Duration(days: 1))));
+    final (nextTitle, nextReason, nextIcon) = liveNow
+        ? ("You're on the trip! 🧭", "Follow today's places, add photos, get the next route", Icons.explore_outlined)
+        : startable
+            ? ('Trip time! 🚀', 'Start the trip and follow the plan place by place', Icons.rocket_launch_outlined)
+            : !hasPlan
         ? ('Generate the plan', 'Let AI build stays, places and food for each day', Icons.auto_awesome_outlined)
         : daysAway != null && daysAway >= 0
             ? (
@@ -275,6 +285,10 @@ class _TripHero extends StatelessWidget {
         ],
         Row(children: [
           Expanded(child: Eyebrow('${trip['destination']}', color: palette.ember, maxLines: 1)),
+          if (liveNow) ...[
+            const StatusChip('LIVE', tone: ChipTone.rose, icon: Icons.circle),
+            const SizedBox(width: 6),
+          ],
           if (trip['is_public'] == true) ...[
             const StatusChip('Open', tone: ChipTone.jade),
             const SizedBox(width: 6),
@@ -323,9 +337,9 @@ class _TripHero extends StatelessWidget {
         Row(children: [
           Expanded(
             child: FilledButton.icon(
-              onPressed: () => context.push('/trip/${trip['id']}'),
-              icon: const Icon(Icons.arrow_forward_rounded, size: 17),
-              label: const Text('Open trip'),
+              onPressed: () => context.push(liveNow || startable ? '/trip/${trip['id']}/live' : '/trip/${trip['id']}'),
+              icon: Icon(liveNow ? Icons.explore_outlined : startable ? Icons.rocket_launch_outlined : Icons.arrow_forward_rounded, size: 17),
+              label: Text(liveNow ? 'Continue journey' : startable ? 'Start trip' : 'Open trip'),
             ),
           ),
           const SizedBox(width: 8),

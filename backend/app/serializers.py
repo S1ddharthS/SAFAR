@@ -51,6 +51,8 @@ def trip_summary(db: Session, trip: Trip, viewer_id: str | None = None) -> dict:
         "is_public": trip.is_public,
         "discoverable": bool(trip.discoverable),
         "trip_type": "open" if trip.is_public else (trip.trip_type or "friends"),
+        "status": trip.status or "planned",
+        "started_at": trip.started_at.isoformat() if trip.started_at else None,
         "max_members": trip.max_members,
         "member_count": members,
         "seats_left": max(trip.max_members - members, 0),
@@ -122,6 +124,8 @@ def photo_out(photo: Photo) -> dict:
         "aesthetic": round(photo.aesthetic, 2),
         "tags": photo.tags or [],
         "caption": photo.caption,
+        "stop_day": photo.stop_day,
+        "stop_index": photo.stop_index,
     }
 
 

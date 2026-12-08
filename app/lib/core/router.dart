@@ -14,6 +14,7 @@ import '../features/notifications/notifications_screen.dart';
 import '../features/planner/planner_screen.dart';
 import '../features/profile/profile_screen.dart';
 import '../features/safety/safety_screen.dart';
+import '../features/live/journey_screen.dart';
 import '../features/trip/assistant_screen.dart';
 import '../features/trip/chat_screen.dart';
 import '../features/trip/checklist_screen.dart';
@@ -90,6 +91,7 @@ final routerProvider = Provider<GoRouter>((ref) {
       full('/trip/:id/assistant', (s) => AssistantScreen(tripId: s.pathParameters['id']!)),
       full('/trip/:id/safety', (s) => SafetyScreen(tripId: s.pathParameters['id']!)),
       full('/trip/:id/nearby', (s) => NearbyScreen(tripId: s.pathParameters['id']!)),
+      full('/trip/:id/live', (s) => JourneyScreen(tripId: s.pathParameters['id']!)),
       full('/album/:id', (s) => AlbumScreen(albumId: s.pathParameters['id']!)),
     ],
   );

@@ -308,9 +308,10 @@ class _ExpenseRow extends StatelessWidget {
 }
 
 class AddExpenseSheet extends StatefulWidget {
-  const AddExpenseSheet({super.key, required this.members, required this.me});
+  const AddExpenseSheet({super.key, required this.members, required this.me, this.initialTitle = ''});
   final List<Json> members;
   final String me;
+  final String initialTitle;
 
   @override
   State<AddExpenseSheet> createState() => _AddExpenseSheetState();
@@ -318,7 +319,7 @@ class AddExpenseSheet extends StatefulWidget {
 
 class _AddExpenseSheetState extends State<AddExpenseSheet> {
   final _amount = TextEditingController();
-  final _title = TextEditingController();
+  late final _title = TextEditingController(text: widget.initialTitle);
   String _category = 'food';
   late String _paidBy = widget.me;
   late final Set<String> _between = widget.members.map((m) => '${m['id']}').toSet();

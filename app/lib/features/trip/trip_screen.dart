@@ -297,7 +297,18 @@ class _OverviewSection extends ConsumerWidget {
         ? (ref.watch(joinRequestsProvider(id)).valueOrNull ?? const []).where((r) => r['status'] == 'pending').length
         : 0;
 
+    final liveNow = trip['status'] == 'live';
+    final start = parseDate(trip['start_date']);
+    final today = DateUtils.dateOnly(DateTime.now());
+    final startable = plan != null &&
+        (trip['status'] ?? 'planned') == 'planned' &&
+        (start == null || !today.isBefore(DateUtils.dateOnly(start).subtract(const Duration(days: 1))));
+
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      if (liveNow || startable) ...[
+        _JourneyBanner(tripId: id, live: liveNow, host: trip['my_role'] == 'owner'),
+        const SizedBox(height: 12),
+      ],
       if (pendingRequests > 0) ...[
         SafarCard(
           onTap: () => onSection(_Section.people),
@@ -714,6 +725,52 @@ class _VotesTile extends ConsumerWidget {
 }
 
 /// Solo trips: safety first, then optional travel buddies.
+/// Big "Start trip" / "Continue journey" card at the top of the trip page.
+class _JourneyBanner extends StatelessWidget {
+  const _JourneyBanner({required this.tripId, required this.live, required this.host});
+  final String tripId;
+  final bool live;
+  final bool host;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.safar;
+    final color = live ? palette.rose : palette.ember;
+    return InkWell(
+      borderRadius: BorderRadius.circular(20),
+      onTap: () => context.push('/trip/$tripId/live'),
+      child: Container(
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          gradient: LinearGradient(colors: [color.withValues(alpha: 0.25), palette.raised]),
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: color.withValues(alpha: 0.5)),
+        ),
+        child: Row(children: [
+          Text(live ? '🧭' : '🚀', style: const TextStyle(fontSize: 34)),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(live ? "LIVE · You're on the trip" : "It's trip time!",
+                  style: TextStyle(fontFamily: kSerif, fontSize: 18, fontWeight: FontWeight.w700, color: palette.ink)),
+              const SizedBox(height: 2),
+              Text(
+                live
+                    ? 'Mark places as reached, add photos, get the route to the next one.'
+                    : host
+                        ? 'Start the trip and SAFAR follows the plan with you.'
+                        : 'Preview the journey. The host starts the trip.',
+                style: context.texts.bodySmall,
+              ),
+            ]),
+          ),
+          Icon(Icons.arrow_forward_rounded, color: color),
+        ]),
+      ),
+    );
+  }
+}
+
 class _SoloSection extends ConsumerWidget {
   const _SoloSection({required this.trip});
   final Json trip;

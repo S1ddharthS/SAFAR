@@ -17,6 +17,7 @@ from app.routers import (
     chat,
     checklist,
     expenses,
+    live,
     notifications,
     photos,
     places,
@@ -61,7 +62,8 @@ app.add_middleware(
 )
 
 for module in (
-    users, trips, social, photos, albums, notifications, checklist, expenses, chat, proposals, safety, assistant, places
+    users, trips, social, photos, albums, notifications, checklist, expenses, chat, proposals, safety, assistant, places,
+    live,
 ):
     app.include_router(module.router)
 
