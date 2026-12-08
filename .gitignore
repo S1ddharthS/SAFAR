@@ -32,3 +32,8 @@ app/ios/.symlinks/
 Thumbs.db
 .vscode/
 .idea/
+
+# local tool config (never commit)
+.mcp.json
+.claude/
+CLAUDE.md
