@@ -4,7 +4,7 @@ All demo accounts use the password `demo1234`. Plans here are hand-written sampl
 plans (marked provider "demo-seed"), so the demo works even without an AI key.
 """
 
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from urllib.parse import quote_plus
 
 from sqlalchemy.orm import Session
@@ -193,4 +193,69 @@ def seed(db: Session) -> None:
     db.add(TripMember(trip_id=manali.id, user_id=arjun.id, role="member"))
     db.add(JoinRequest(trip_id=goa.id, user_id=rohan.id, message="Hey! I'm from Chennai, love beaches too. Can I join?"))
     db.add(JoinRequest(trip_id=ananya_trip.id, user_id=priya.id, message="I'd love the houseboat part!", status="declined"))
+    db.commit()
+    seed_extras(db)
+
+
+def seed_extras(db: Session) -> None:
+    """Demo expenses, chat, checklist and a proposal on Arjun's Kerala trip. Safe to run every start."""
+    from app import money
+    from app.models import ChecklistItem, Expense, ExpenseShare, Message, Proposal, Vote
+    from app.routers.proposals import change_summary
+
+    arjun = db.query(User).filter(User.email == "arjun@safar.app").first()
+    priya = db.query(User).filter(User.email == "priya@safar.app").first()
+    if not arjun or not priya:
+        return
+    kerala = db.query(Trip).filter(Trip.owner_id == arjun.id, Trip.title == "Kerala with the gang").first()
+    if kerala is None or db.query(Message).filter(Message.trip_id == kerala.id).first():
+        return
+    ids = [arjun.id, priya.id]
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+
+    for i, (who, text) in enumerate([
+        (None, "👋 Priya Sharma joined the trip"),
+        (arjun, "Booked the houseboat for day 3 🚤"),
+        (priya, "Amazing! Should we add a spice plantation visit in Munnar?"),
+        (arjun, "Yes! I'll ask SAFAR to add it, vote on the proposal 🙌"),
+    ]):
+        db.add(Message(trip_id=kerala.id, user_id=who.id if who else None, text=text,
+                       kind="text" if who else "system", created_at=now - timedelta(hours=6 - i)))
+
+    for payer, title, amount, cat in [
+        (arjun, "Houseboat advance", 6000, "stay"),
+        (priya, "Train tickets to Kochi", 2400, "transport"),
+        (arjun, "Kayees biryani dinner", 860, "food"),
+    ]:
+        e = Expense(trip_id=kerala.id, paid_by=payer.id, amount=amount, title=title, category=cat, created_by=payer.id)
+        e.shares = [ExpenseShare(user_id=u, amount=a) for u, a in money.split_equal(amount, ids).items()]
+        db.add(e)
+
+    for text, cat, who, done in [
+        ("Rain jacket / umbrella", "packing", priya.id, False),
+        ("Mosquito repellent", "packing", None, True),
+        ("Book Munnar homestay", "booking", arjun.id, False),
+        ("Houseboat booking", "booking", arjun.id, True),
+        ("Carry ID for the houseboat check-in", "todo", None, False),
+        ("Withdraw cash for Alleppey", "todo", priya.id, False),
+    ]:
+        db.add(ChecklistItem(trip_id=kerala.id, text=text, category=cat, assignee_id=who, done=done,
+                             done_by=arjun.id if done else None, created_by=arjun.id))
+
+    if kerala.plan_json and kerala.plan_json.get("days"):
+        import copy
+
+        new_plan = copy.deepcopy(kerala.plan_json)
+        day2 = new_plan["days"][min(1, len(new_plan["days"]) - 1)]
+        day2["items"].insert(1, {
+            "time": "10:30", "slot": "morning", "name": "Spice plantation tour", "type": "nature",
+            "area": "Munnar", "description": "Walk through cardamom, pepper and coffee plants with a local guide.",
+            "duration_min": 90, "est_cost": 300, "tip": "Buy spices at the farm, they're cheaper and fresher.",
+            "lat": 10.0750, "lon": 77.0700, "geo_verified": False,
+            "maps_url": "https://www.google.com/maps/search/?api=1&query=Spice+plantation+Munnar",
+        })
+        p = Proposal(trip_id=kerala.id, created_by=arjun.id, instruction="Add a spice plantation visit in Munnar",
+                     change_summary=change_summary(kerala.plan_json, new_plan), proposed_plan=new_plan)
+        p.votes = [Vote(user_id=arjun.id, yes=True)]
+        db.add(p)
     db.commit()

@@ -2,7 +2,7 @@
 
 from sqlalchemy.orm import Session
 
-from app.models import Album, JoinRequest, Photo, Trip, TripMember, User
+from app.models import Album, JoinRequest, Message, Photo, Trip, TripMember, User
 
 
 def upload_url(rel_path: str) -> str:
@@ -49,6 +49,7 @@ def trip_summary(db: Session, trip: Trip, viewer_id: str | None = None) -> dict:
         "currency": trip.currency,
         "travellers": trip.travellers,
         "is_public": trip.is_public,
+        "discoverable": bool(trip.discoverable),
         "max_members": trip.max_members,
         "member_count": members,
         "seats_left": max(trip.max_members - members, 0),
@@ -68,6 +69,8 @@ def trip_summary(db: Session, trip: Trip, viewer_id: str | None = None) -> dict:
         elif any(m.user_id == viewer_id for m in trip.members):
             role = "member"
         data["my_role"] = role
+        if role is not None:
+            data["unread_messages"] = unread_messages(db, trip.id, viewer_id)
         if role is None:
             pending = (
                 db.query(JoinRequest)
@@ -180,3 +183,18 @@ def album_out(db: Session, album: Album) -> dict:
         content["chapters"] = chapters
         data["album"] = content
     return data
+
+
+def unread_messages(db: Session, trip_id: str, user_id: str) -> int:
+    member = db.query(TripMember).filter(TripMember.trip_id == trip_id, TripMember.user_id == user_id).first()
+    q = db.query(Message).filter(Message.trip_id == trip_id, Message.kind == "text")
+    q = q.filter((Message.user_id.is_(None)) | (Message.user_id != user_id))
+    if member is not None and member.last_read_at is not None:
+        q = q.filter(Message.created_at > member.last_read_at)
+    elif member is not None:
+        q = q.filter(Message.created_at > member.joined_at)
+    return q.count()
+
+
+def iso(dt) -> str | None:
+    return dt.isoformat() if dt else None

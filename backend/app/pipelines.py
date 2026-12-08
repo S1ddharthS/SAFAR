@@ -301,3 +301,17 @@ def _generate_album(album_id: str) -> None:
         album_json=content,
         error="",
     )
+    _announce_album(album_id, trip_id, content["title"])
+
+
+def _announce_album(album_id: str, trip_id: str, title: str) -> None:
+    from app.notify import notify_trip, system_message
+
+    with SessionLocal() as db:
+        trip = db.get(Trip, trip_id)
+        if trip is None:
+            return
+        notify_trip(db, trip, "album_ready", f"Album ready: {title}", "Your AI album is ready to view and share.",
+                    link=f"/album/{album_id}")
+        system_message(db, trip_id, f"📖 New album ready: {title}")
+        db.commit()

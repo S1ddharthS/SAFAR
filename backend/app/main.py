@@ -10,9 +10,23 @@ from fastapi.staticfiles import StaticFiles
 
 from app import ai, vision
 from app.config import settings
-from app.db import Base, SessionLocal, engine
-from app.routers import albums, photos, social, trips, users
-from app.seed import seed
+from app.db import Base, SessionLocal, engine, ensure_columns
+from app.routers import (
+    albums,
+    assistant,
+    chat,
+    checklist,
+    expenses,
+    notifications,
+    photos,
+    places,
+    proposals,
+    safety,
+    social,
+    trips,
+    users,
+)
+from app.seed import seed, seed_extras
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
@@ -20,9 +34,11 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     Base.metadata.create_all(engine)
+    ensure_columns()
     if settings.seed_demo:
         with SessionLocal() as db:
             seed(db)
+            seed_extras(db)
     if settings.enable_vision:
         # Load CLIP in the background so the server starts instantly.
         threading.Thread(target=vision.warm_up, daemon=True).start()
@@ -38,7 +54,9 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-for module in (users, trips, social, photos, albums):
+for module in (
+    users, trips, social, photos, albums, notifications, checklist, expenses, chat, proposals, safety, assistant, places
+):
     app.include_router(module.router)
 
 app.mount("/uploads", StaticFiles(directory=settings.upload_dir), name="uploads")

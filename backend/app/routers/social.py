@@ -8,9 +8,10 @@ from sqlalchemy.orm import Session
 
 from app.auth import current_user, get_trip, membership, require_member, require_owner
 from app.db import get_db
-from app.models import JoinRequest, Trip, TripMember, User
-from app.schemas import JoinRequestIn
-from app.serializers import join_request_out, member_count, trip_summary
+from app.models import JoinRequest, MatchNotice, Trip, TripInvitation, TripMember, User
+from app.notify import notify, system_message
+from app.schemas import InvitationIn, JoinRequestIn
+from app.serializers import iso, join_request_out, member_count, trip_summary
 
 router = APIRouter(tags=["social"])
 
@@ -112,6 +113,8 @@ def request_to_join(trip_id: str, body: JoinRequestIn, user: User = Depends(curr
         return join_request_out(existing)
     req = JoinRequest(trip_id=trip_id, user_id=user.id, message=body.message.strip())
     db.add(req)
+    notify(db, [trip.owner_id], "join_request", f"{user.name} wants to join {trip.title}",
+           body.message.strip(), trip.id, f"/trip/{trip.id}/people")
     db.commit()
     db.refresh(req)
     return join_request_out(req)
@@ -155,7 +158,13 @@ def _decide(req_id: str, approve: bool, user: User, db: Session) -> dict:
             raise HTTPException(status.HTTP_409_CONFLICT, "Trip is full; raise the member limit first")
         if membership(db, trip.id, req.user_id) is None:
             db.add(TripMember(trip_id=trip.id, user_id=req.user_id, role="member"))
+            system_message(db, trip.id, f"👋 {req.user.name} joined the trip")
     req.status = "approved" if approve else "declined"
+    if approve:
+        notify(db, [req.user_id], "join_approved", f"You're in! {trip.title}", "The host approved your request.",
+               trip.id, f"/trip/{trip.id}")
+    else:
+        notify(db, [req.user_id], "join_declined", f"Request not accepted: {trip.title}", "", trip.id, "/explore")
     db.commit()
     db.refresh(req)
     return join_request_out(req)
@@ -174,23 +183,143 @@ def decline(req_id: str, user: User = Depends(current_user), db: Session = Depen
 # --------------------------------------------------------------------------- matching
 
 
-@router.get("/trips/{trip_id}/matches")
-def travel_buddies(trip_id: str, user: User = Depends(current_user), db: Session = Depends(get_db)):
-    """Public trips by others going to the same place on overlapping dates."""
-    trip = require_member(db, trip_id, user)
+def find_matches(db: Session, trip: Trip, interests: set[str]) -> list[tuple[Trip, int, list[str], int]]:
+    """(other trip, overlap days, shared interests, score) for open or discoverable trips going the same way."""
     member_ids = {m.user_id for m in trip.members}
-    my_interests = set(user.interests or []) | set(trip.interests or [])
-    results = []
-    for other in db.query(Trip).filter(Trip.is_public.is_(True), Trip.id != trip.id).all():
+    today = date.today()
+    out = []
+    candidates = db.query(Trip).filter((Trip.is_public.is_(True)) | (Trip.discoverable.is_(True)), Trip.id != trip.id)
+    for other in candidates.all():
         if other.owner_id in member_ids or not same_place(trip, other):
+            continue
+        if (other.end_date or other.start_date) and (other.end_date or other.start_date) < today:
             continue
         days = overlap_days(trip.start_date, trip.end_date, other.start_date, other.end_date)
         if trip.start_date and other.start_date and days == 0:
             continue
-        shared = sorted(my_interests & (set(other.interests or []) | set(other.owner.interests or [])))
-        score = days * 10 + len(shared) * 5 + 10
+        shared = sorted(interests & (set(other.interests or []) | set(other.owner.interests or [])))
+        out.append((other, days, shared, days * 10 + len(shared) * 5 + 10))
+    out.sort(key=lambda r: r[3], reverse=True)
+    return out
+
+
+@router.get("/trips/{trip_id}/matches")
+def travel_buddies(trip_id: str, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """Trips by others going to the same place on overlapping dates."""
+    trip = require_member(db, trip_id, user)
+    results = []
+    for other, days, shared, score in find_matches(db, trip, set(user.interests or []) | set(trip.interests or [])):
         summary = trip_summary(db, other, user.id)
-        summary.update(overlap_days=days, shared_interests=shared, match_score=score)
+        if not other.is_public:  # discoverable only: show who and when, not the plan
+            summary["has_plan"] = False
+            summary["description"] = ""
+        summary.update(overlap_days=days, shared_interests=shared, match_score=score,
+                       joinable=other.is_public, host_id=other.owner_id)
         results.append(summary)
-    results.sort(key=lambda r: r["match_score"], reverse=True)
     return results
+
+
+def announce_matches(db: Session, trip: Trip) -> int:
+    """Tell both hosts about newly overlapping trips, once per pair. Caller commits."""
+    if not (trip.is_public or trip.discoverable):
+        return 0
+    sent = 0
+    for other, days, _, _ in find_matches(db, trip, set(trip.owner.interests or []) | set(trip.interests or [])):
+        a, b = sorted((trip.id, other.id))
+        if db.query(MatchNotice).filter(MatchNotice.trip_a == a, MatchNotice.trip_b == b).first():
+            continue
+        db.add(MatchNotice(trip_a=a, trip_b=b))
+        when = f" with {days} overlapping day{'s' if days != 1 else ''}" if days else ""
+        notify(db, [trip.owner_id], "match", f"{other.owner.name} is also going to {other.destination}",
+               f"Their trip matches yours{when}.", trip.id, f"/trip/{trip.id}/people")
+        if other.owner_id != trip.owner_id:
+            notify(db, [other.owner_id], "match", f"{trip.owner.name} is also going to {trip.destination}",
+                   f"Their trip matches yours{when}.", other.id, f"/trip/{other.id}/people")
+        sent += 1
+    return sent
+
+
+# --------------------------------------------------------------------------- invitations (host -> matched traveller)
+
+
+def _invitation_out(db: Session, inv: TripInvitation, viewer_id: str) -> dict:
+    return {
+        "id": inv.id,
+        "status": inv.status,
+        "message": inv.message,
+        "from": {"id": inv.sender.id, "name": inv.sender.name},
+        "to_user": inv.to_user,
+        "trip": trip_summary(db, inv.trip, viewer_id),
+        "created_at": iso(inv.created_at),
+    }
+
+
+@router.post("/trips/{trip_id}/invitations", status_code=201)
+def invite_traveller(trip_id: str, body: InvitationIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    trip = require_member(db, trip_id, user)
+    target = db.get(User, body.user_id)
+    if target is None or target.id == user.id:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Traveller not found")
+    if membership(db, trip_id, target.id):
+        raise HTTPException(status.HTTP_409_CONFLICT, f"{target.name} is already in this trip")
+    if member_count(db, trip_id) >= trip.max_members:
+        raise HTTPException(status.HTTP_409_CONFLICT, "This trip is full")
+    inv = (
+        db.query(TripInvitation)
+        .filter(TripInvitation.trip_id == trip_id, TripInvitation.to_user == target.id, TripInvitation.status == "pending")
+        .first()
+    )
+    if inv is None:
+        inv = TripInvitation(trip_id=trip_id, from_user=user.id, to_user=target.id, message=body.message.strip())
+        db.add(inv)
+        notify(db, [target.id], "invitation", f"{user.name} invited you to {trip.title}",
+               body.message.strip() or f"{trip.destination} · tap to see the trip", trip.id, "/profile/invitations")
+        db.commit()
+        db.refresh(inv)
+    return _invitation_out(db, inv, user.id)
+
+
+@router.get("/me/invitations")
+def my_invitations(user: User = Depends(current_user), db: Session = Depends(get_db)):
+    rows = (
+        db.query(TripInvitation)
+        .filter(TripInvitation.to_user == user.id)
+        .order_by(TripInvitation.status != "pending", TripInvitation.created_at.desc())
+        .limit(40)
+        .all()
+    )
+    return [_invitation_out(db, i, user.id) for i in rows]
+
+
+def _answer(inv_id: str, accept: bool, user: User, db: Session) -> dict:
+    inv = db.get(TripInvitation, inv_id)
+    if inv is None or inv.to_user != user.id:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Invitation not found")
+    if inv.status != "pending":
+        raise HTTPException(status.HTTP_409_CONFLICT, f"Invitation already {inv.status}")
+    trip = inv.trip
+    if accept:
+        if member_count(db, trip.id) >= trip.max_members:
+            raise HTTPException(status.HTTP_409_CONFLICT, "This trip is full now")
+        if membership(db, trip.id, user.id) is None:
+            db.add(TripMember(trip_id=trip.id, user_id=user.id, role="member"))
+            system_message(db, trip.id, f"👋 {user.name} joined the trip")
+        notify(db, [inv.from_user], "invitation_accepted", f"{user.name} accepted your invite",
+               trip.title, trip.id, f"/trip/{trip.id}/people")
+    inv.status = "accepted" if accept else "declined"
+    db.commit()
+    db.refresh(inv)
+    return _invitation_out(db, inv, user.id)
+
+
+@router.post("/invitations/{inv_id}/accept")
+def accept_invitation(inv_id: str, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    return _answer(inv_id, True, user, db)
+
+
+@router.post("/invitations/{inv_id}/decline")
+def decline_invitation(inv_id: str, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    return _answer(inv_id, False, user, db)
+
+
+

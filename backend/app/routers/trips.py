@@ -9,6 +9,7 @@ from app.auth import current_user, get_trip, membership, require_member, require
 from app.db import get_db
 from app.models import Invite, Trip, TripMember, User, utcnow
 from app.schemas import PlanRequest, ReplanIn, TripIn, TripPatch
+from app.notify import notify_trip, system_message
 from app.serializers import trip_detail, trip_summary
 
 router = APIRouter(tags=["trips"])
@@ -47,6 +48,12 @@ def _apply_plan_fields(trip: Trip, plan: dict | None) -> None:
                     return
 
 
+def _announce(db: Session, trip: Trip) -> None:
+    from app.routers.social import announce_matches
+
+    announce_matches(db, trip)
+
+
 @router.get("/trips")
 def my_trips(user: User = Depends(current_user), db: Session = Depends(get_db)):
     trips = (
@@ -78,6 +85,7 @@ def create_trip(
         currency=body.currency.upper()[:8],
         travellers=body.travellers,
         is_public=body.is_public,
+        discoverable=body.discoverable,
         max_members=max(body.max_members, 1),
         description=body.description.strip(),
         interests=[i.strip().lower() for i in body.interests if i.strip()],
@@ -86,6 +94,9 @@ def create_trip(
     db.add(trip)
     db.flush()
     db.add(TripMember(trip_id=trip.id, user_id=user.id, role="owner"))
+    db.flush()
+    db.refresh(trip)
+    _announce(db, trip)
     db.commit()
     db.refresh(trip)
     if trip.plan_json or trip.lat is None:
@@ -121,6 +132,9 @@ def update_trip(
     if plan is not None:
         _apply_plan_fields(trip, plan)
         background.add_task(pipelines.verify_plan_locations, trip.id)
+    if {"is_public", "discoverable", "start_date", "end_date", "destination"} & data.keys():
+        db.flush()
+        _announce(db, trip)
     db.commit()
     return trip_detail(db, trip, user.id)
 
@@ -178,6 +192,7 @@ def replan(
     except ai.AIUnavailable as exc:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(exc))
     trip.plan_json = plan
+    system_message(db, trip.id, f"✏️ {user.name} changed the plan: {body.instruction.strip()}")
     db.commit()
     background.add_task(pipelines.verify_plan_locations, trip.id)
     return {"trip": trip_detail(db, trip, user.id), "provider": provider}
@@ -196,7 +211,9 @@ def remove_member(trip_id: str, user_id: str, user: User = Depends(current_user)
     member = membership(db, trip_id, user_id)
     if member is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Not a member")
+    name = member.user.name
     db.delete(member)
+    system_message(db, trip_id, f"{name} left the trip" if user.id == user_id else f"{name} was removed from the trip")
     db.commit()
 
 
@@ -238,6 +255,11 @@ def accept_invite(code: str, user: User = Depends(current_user), db: Session = D
     trip = invite.trip
     if membership(db, trip.id, user.id) is None:
         db.add(TripMember(trip_id=trip.id, user_id=user.id, role="member"))
+        db.flush()
+        db.refresh(trip)
+        system_message(db, trip.id, f"👋 {user.name} joined the trip")
+        notify_trip(db, trip, "member_joined", f"{user.name} joined {trip.title}", "Joined with an invite code.",
+                    actor_id=user.id)
         db.commit()
         db.refresh(trip)
     return trip_detail(db, trip, user.id)

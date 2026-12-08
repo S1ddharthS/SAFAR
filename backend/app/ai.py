@@ -289,3 +289,87 @@ def write_album_intro(destination: str, dates: str, members: list[str], chapters
     )
     text, provider = generate(prompt, AlbumText, ALBUM_SYSTEM, temperature=0.8)
     return text.model_dump(), provider
+
+
+# --------------------------------------------------------------------------- checklist, assistant, rain plan
+
+
+class ChecklistEntry(BaseModel):
+    text: str = Field(description="Short checklist item, max 8 words")
+    category: str = Field(description="packing, booking or todo")
+
+
+class ChecklistSuggestion(BaseModel):
+    items: list[ChecklistEntry]
+
+
+class AssistantReply(BaseModel):
+    reply: str = Field(description="Helpful, specific answer in 2-6 short sentences or a short list")
+    suggestions: list[str] = Field(description="2-3 short follow-up questions the traveller might ask next")
+
+
+class DayBackup(BaseModel):
+    reason: str = Field(description="One sentence on why this backup works for the weather")
+    title: str = Field(description="Short theme for the backup day")
+    items: list[PlanItem]
+
+
+ASSISTANT_SYSTEM = """You are SAFAR's travel assistant for one specific trip.
+Use the trip plan and context given. Be practical and specific to the places in the plan.
+If you are not sure about prices, timings or availability, say so and suggest checking.
+Never invent bookings, phone numbers or people. Keep answers short and friendly."""
+
+
+def _plan_brief(plan: dict | None) -> str:
+    if not plan:
+        return "No plan yet."
+    slim = {
+        "title": plan.get("title"),
+        "destination": plan.get("destination"),
+        "days": [
+            {
+                "day": d.get("day"),
+                "date": d.get("date"),
+                "title": d.get("title"),
+                "base": d.get("base"),
+                "items": [f"{i.get('time')} {i.get('name')} ({i.get('type')}, {i.get('area')})" for i in d.get("items", [])],
+            }
+            for d in plan.get("days", [])
+        ],
+        "stays": [f"{s.get('name')} in {s.get('area')}" for s in plan.get("stays", [])],
+    }
+    return json.dumps(slim, ensure_ascii=False)
+
+
+def suggest_checklist(destination: str, plan: dict | None, dates: str) -> tuple[list[dict], str]:
+    prompt = (
+        f"Destination: {destination}\nDates: {dates or 'not fixed'}\nPlan: {_plan_brief(plan)}\n"
+        "Write a practical shared checklist of 10-16 items for this group: things to pack (category packing), "
+        "things to book in advance (category booking) and other to-dos like documents or cash (category todo)."
+    )
+    result, provider = generate(prompt, ChecklistSuggestion, ASSISTANT_SYSTEM, temperature=0.4)
+    return [i.model_dump() for i in result.items], provider
+
+
+def chat_about_trip(context: str, plan: dict | None, messages: list[dict]) -> tuple[dict, str]:
+    history = "\n".join(f"{m['role'].upper()}: {m['text']}" for m in messages[-12:])
+    prompt = (
+        f"Trip context: {context}\nTrip plan: {_plan_brief(plan)}\n\nConversation so far:\n{history}\n\n"
+        "Answer the traveller's last message."
+    )
+    reply, provider = generate(prompt, AssistantReply, ASSISTANT_SYSTEM, temperature=0.6)
+    return reply.model_dump(), provider
+
+
+def day_backup(destination: str, day: dict, weather: str, currency: str) -> tuple[dict, str]:
+    prompt = (
+        f"Destination: {destination}\nCurrency: {currency}\nWeather forecast for this day: {weather}\n"
+        f"Original day plan: {json.dumps(day, ensure_ascii=False)}\n"
+        "Make a backup plan for this day that works in this weather (mostly indoor or covered places, "
+        "short transfers, same town as the original). Keep meals. 4-6 items in time order."
+    )
+    backup, provider = generate(prompt, DayBackup, PLANNER_SYSTEM, temperature=0.5)
+    data = backup.model_dump()
+    for item in data["items"]:
+        item["maps_url"] = "https://www.google.com/maps/search/?api=1&query=" + quote_plus(f"{item['name']}, {item['area']}")
+    return data, provider
