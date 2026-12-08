@@ -9,7 +9,9 @@ import '../../core/api.dart';
 import '../../core/data.dart';
 import '../../core/widgets.dart';
 import '../profile/profile_screen.dart' show kInterestOptions;
+import '../trip/invite_widgets.dart' show showInviteSheet;
 import 'plan_view.dart';
+import 'trip_type.dart';
 
 class PlannerScreen extends ConsumerStatefulWidget {
   const PlannerScreen({super.key});
@@ -23,6 +25,7 @@ class _PlannerScreenState extends ConsumerState<PlannerScreen> {
   final _budget = TextEditingController();
   int _days = 4;
   int _travellers = 2;
+  String _tripType = 'friends';
   DateTime? _start;
   final Set<String> _interests = {};
 
@@ -77,6 +80,7 @@ class _PlannerScreenState extends ConsumerState<PlannerScreen> {
         if (int.tryParse(_budget.text.replaceAll(',', '')) != null) 'budget': int.parse(_budget.text.replaceAll(',', '')),
         if (_start != null) 'start_date': DateFormat('yyyy-MM-dd').format(_start!),
         'interests': _interests.toList(),
+        'trip_type': _tripType,
       }) as Map;
       setState(() {
         _plan = Map<String, dynamic>.from(res['plan'] as Map);
@@ -94,7 +98,7 @@ class _PlannerScreenState extends ConsumerState<PlannerScreen> {
     final plan = _plan!;
     final result = await showSafarSheet<Map<String, dynamic>>(
       context,
-      builder: (_) => SaveTripSheet(plan: plan, start: _start, days: _days, travellers: _travellers),
+      builder: (_) => SaveTripSheet(plan: plan, start: _start, days: _days, travellers: _travellers, tripType: _tripType),
     );
     if (result == null || !mounted) return;
     try {
@@ -106,6 +110,10 @@ class _PlannerScreenState extends ConsumerState<PlannerScreen> {
         _prompt.clear();
       });
       context.push('/trip/${trip['id']}');
+      if (trip['trip_type'] == 'friends') {
+        await Future<void>.delayed(const Duration(milliseconds: 450));
+        if (mounted) await showInviteSheet(context, '${trip['id']}');
+      }
     } catch (e) {
       if (mounted) toast(context, e.toString(), error: true);
     }
@@ -126,12 +134,27 @@ class _PlannerScreenState extends ConsumerState<PlannerScreen> {
           Text('Describe your dream trip. You\'ll get stays, places, food, transport and costs for every day.',
               style: context.texts.bodySmall),
           const SizedBox(height: 18),
+          const SectionHeader(eyebrow: 'Step 1', title: 'Who\'s going?'),
+          TripTypePicker(
+            value: _tripType,
+            onChanged: (v) => setState(() {
+              _tripType = v;
+              if (v == 'solo') _travellers = 1;
+              if (v != 'solo' && _travellers < 2) _travellers = 2;
+            }),
+          ),
+          const SizedBox(height: 14),
+          const SectionHeader(eyebrow: 'Step 2', title: 'Your trip in a sentence'),
           TextField(
             controller: _prompt,
             minLines: 3,
             maxLines: 6,
             textCapitalization: TextCapitalization.sentences,
-            decoration: const InputDecoration(hintText: 'e.g. I want to visit Kerala with my partner, love nature and seafood'),
+            decoration: InputDecoration(
+              hintText: _tripType == 'solo'
+                  ? 'e.g. Solo backpacking in Rishikesh, yoga and cafes'
+                  : 'e.g. I want to visit Kerala with my friends, love nature and seafood',
+            ),
           ),
           const SizedBox(height: 12),
           Wrap(spacing: 8, runSpacing: 8, children: [
@@ -148,8 +171,10 @@ class _PlannerScreenState extends ConsumerState<PlannerScreen> {
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
             child: Column(children: [
               _Stepper(label: 'Days', icon: Icons.calendar_month_outlined, value: _days, min: 1, max: 14, onChanged: (v) => setState(() => _days = v)),
-              const Divider(height: 1),
-              _Stepper(label: 'Travellers', icon: Icons.group_outlined, value: _travellers, min: 1, max: 20, onChanged: (v) => setState(() => _travellers = v)),
+              if (_tripType != 'solo') ...[
+                const Divider(height: 1),
+                _Stepper(label: 'Travellers', icon: Icons.group_outlined, value: _travellers, min: 2, max: 20, onChanged: (v) => setState(() => _travellers = v)),
+              ],
               const Divider(height: 1),
               ListTile(
                 contentPadding: EdgeInsets.zero,
@@ -174,7 +199,7 @@ class _PlannerScreenState extends ConsumerState<PlannerScreen> {
                 child: TextField(
                   controller: _budget,
                   keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(labelText: 'Total budget (optional)', prefixText: '₹ '),
+                  decoration: InputDecoration(labelText: _tripType == 'solo' ? 'My budget (optional)' : 'Total budget (optional)', prefixText: '₹ '),
                 ),
               ),
             ]),
@@ -297,11 +322,12 @@ class _Stepper extends StatelessWidget {
 
 /// Bottom sheet to name the trip, set dates and choose whether strangers can join.
 class SaveTripSheet extends StatefulWidget {
-  const SaveTripSheet({super.key, required this.plan, this.start, required this.days, required this.travellers});
+  const SaveTripSheet({super.key, required this.plan, this.start, required this.days, required this.travellers, this.tripType = 'friends'});
   final Map<String, dynamic> plan;
   final DateTime? start;
   final int days;
   final int travellers;
+  final String tripType;
 
   @override
   State<SaveTripSheet> createState() => _SaveTripSheetState();
@@ -311,7 +337,8 @@ class _SaveTripSheetState extends State<SaveTripSheet> {
   late final TextEditingController _title = TextEditingController(text: '${widget.plan['title'] ?? 'My trip'}');
   final _description = TextEditingController();
   late DateTime? _start = widget.start;
-  bool _public = false;
+  late String _type = widget.tripType;
+  bool get _public => _type == 'open';
   int _maxMembers = 6;
 
   @override
@@ -329,7 +356,7 @@ class _SaveTripSheetState extends State<SaveTripSheet> {
       padding: EdgeInsets.zero,
       child: SingleChildScrollView(
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
-          const SafarSheetHeader(title: 'Save trip', subtitle: 'Keep it private, invite friends, or open it to travellers.'),
+          const SafarSheetHeader(title: 'Save trip', subtitle: 'You can change the trip type later in Trip settings.'),
           TextField(controller: _title, decoration: const InputDecoration(labelText: 'Trip name')),
           const SizedBox(height: 10),
           ListTile(
@@ -350,13 +377,8 @@ class _SaveTripSheetState extends State<SaveTripSheet> {
               if (picked != null) setState(() => _start = picked);
             },
           ),
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            value: _public,
-            onChanged: (v) => setState(() => _public = v),
-            title: const Text('Open trip'),
-            subtitle: const Text('Show on Explore so other travellers can ask to join you. You approve every request.'),
-          ),
+          const SizedBox(height: 6),
+          TripTypePicker(value: _type, onChanged: (v) => setState(() => _type = v)),
           if (_public) ...[
             Row(children: [
               const Expanded(child: Text('Max people (including you)')),
@@ -380,9 +402,10 @@ class _SaveTripSheetState extends State<SaveTripSheet> {
                 'end_date': _start == null ? null : fmt.format(_start!.add(Duration(days: days - 1))),
                 'budget': (widget.plan['budget_breakdown'] as Map?)?['total'],
                 'currency': '${widget.plan['currency'] ?? 'INR'}',
-                'travellers': widget.travellers,
+                'travellers': _type == 'solo' ? 1 : widget.travellers.clamp(2, 30),
+                'trip_type': _type,
                 'is_public': _public,
-                'max_members': _public ? _maxMembers : 20,
+                'max_members': _type == 'solo' ? 1 : (_public ? _maxMembers : 20),
                 'description': _description.text.trim(),
                 'plan': widget.plan,
               });

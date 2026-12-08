@@ -1,6 +1,7 @@
 """Request bodies. Responses are plain dicts built in serializers.py."""
 
 from datetime import date
+from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -38,6 +39,7 @@ class PlanRequest(BaseModel):
     travellers: int | None = Field(default=None, ge=1, le=30)
     start_date: date | None = None
     interests: list[str] = []
+    trip_type: Literal["solo", "friends", "open"] | None = None
 
 
 class TripIn(BaseModel):
@@ -50,6 +52,7 @@ class TripIn(BaseModel):
     travellers: int = Field(default=1, ge=1, le=30)
     is_public: bool = False
     discoverable: bool = False
+    trip_type: Literal["solo", "friends", "open"] = "friends"
     max_members: int = Field(default=6, ge=1, le=30)
     description: str = Field(default="", max_length=2000)
     interests: list[str] = []
@@ -65,6 +68,7 @@ class TripPatch(BaseModel):
     travellers: int | None = Field(default=None, ge=1, le=30)
     is_public: bool | None = None
     discoverable: bool | None = None
+    trip_type: Literal["solo", "friends", "open"] | None = None
     max_members: int | None = Field(default=None, ge=1, le=30)
     description: str | None = Field(default=None, max_length=2000)
     interests: list[str] | None = None

@@ -841,7 +841,7 @@ class TripRow extends StatelessWidget {
     final palette = context.safar;
     final destination = '${trip['destination'] ?? ''}';
     final initial = destination.isEmpty ? 'S' : destination[0].toUpperCase();
-    final solo = (trip['member_count'] as int? ?? 1) <= 1;
+    final solo = trip['trip_type'] == 'solo' || (trip['trip_type'] == null && (trip['member_count'] as int? ?? 1) <= 1);
     return SafarCard(
       onTap: onTap,
       padding: const EdgeInsets.all(14),

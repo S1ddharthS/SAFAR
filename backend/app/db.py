@@ -52,6 +52,7 @@ def get_db() -> Iterator[Session]:
 _ADDED_COLUMNS = {
     "trips": {
         "discoverable": "BOOLEAN NOT NULL DEFAULT FALSE",
+        "trip_type": "VARCHAR(10) NOT NULL DEFAULT 'friends'",
         "cover_image_url": "VARCHAR(600) NOT NULL DEFAULT ''",
         "cover_credit": "VARCHAR(200) NOT NULL DEFAULT ''",
         "cover_source": "VARCHAR(16) NOT NULL DEFAULT ''",

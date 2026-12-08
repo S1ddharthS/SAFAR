@@ -24,7 +24,8 @@ def generate_plan(body: PlanRequest, _: User = Depends(current_user)):
     """Generate a full plan from a sentence. Not saved until the user creates a trip."""
     try:
         plan, provider = ai.plan_trip(
-            body.prompt, body.days, body.budget, body.travellers, body.start_date, body.interests
+            body.prompt, body.days, body.budget, body.travellers, body.start_date, body.interests,
+            body.trip_type,
         )
     except ai.AIUnavailable as exc:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(exc))
@@ -85,9 +86,10 @@ def create_trip(
         budget=body.budget,
         currency=body.currency.upper()[:8],
         travellers=body.travellers,
-        is_public=body.is_public,
+        is_public=body.is_public or body.trip_type == "open",
         discoverable=body.discoverable,
-        max_members=max(body.max_members, 1),
+        trip_type=body.trip_type,
+        max_members=1 if body.trip_type == "solo" else max(body.max_members, 2),
         description=body.description.strip(),
         interests=[i.strip().lower() for i in body.interests if i.strip()],
     )
@@ -125,6 +127,19 @@ def update_trip(
     trip = require_owner(db, trip_id, user)
     data = body.model_dump(exclude_unset=True)
     plan = data.pop("plan", None)
+    kind = data.get("trip_type")
+    if kind == "open":
+        data["is_public"] = True
+    elif kind in ("solo", "friends") and "is_public" not in data:
+        data["is_public"] = False
+    if kind == "solo" and trip.max_members > 1 and len(trip.members) <= 1:
+        data.setdefault("max_members", 1)
+    elif kind in ("friends", "open") and trip.max_members < 2:
+        data.setdefault("max_members", 6)
+    if data.get("is_public") and trip.trip_type != "open" and "trip_type" not in data:
+        data["trip_type"] = "open"
+    elif data.get("is_public") is False and trip.trip_type == "open" and "trip_type" not in data:
+        data["trip_type"] = "friends"
     for key, value in data.items():
         if isinstance(value, str):
             value = value.strip()
@@ -136,7 +151,7 @@ def update_trip(
         background.add_task(pipelines.verify_plan_locations, trip.id)
     if "destination" in data:
         background.add_task(pipelines.fetch_cover, trip.id, True)
-    if {"is_public", "discoverable", "start_date", "end_date", "destination"} & data.keys():
+    if {"is_public", "trip_type", "discoverable", "start_date", "end_date", "destination"} & data.keys():
         db.flush()
         _announce(db, trip)
     db.commit()
@@ -173,6 +188,7 @@ def plan_existing_trip(
             body.travellers or trip.travellers,
             body.start_date or trip.start_date,
             body.interests or trip.interests,
+            body.trip_type or trip.trip_type,
         )
     except ai.AIUnavailable as exc:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(exc))

@@ -257,7 +257,15 @@ class _TripHero extends StatelessWidget {
     final (nextTitle, nextReason, nextIcon) = !hasPlan
         ? ('Generate the plan', 'Let AI build stays, places and food for each day', Icons.auto_awesome_outlined)
         : daysAway != null && daysAway >= 0
-            ? ('$daysAway days to go', 'Invite friends or open the trip to travellers', Icons.north_east_rounded)
+            ? (
+                '$daysAway days to go',
+                switch (trip['trip_type']) {
+                  'solo' => 'Add an emergency contact and tick off your checklist',
+                  'open' => 'Listed on Explore, travellers can ask to join',
+                  _ => 'Share the invite code with your friends',
+                },
+                Icons.north_east_rounded,
+              )
             : ('Turn photos into an album', 'Upload photos and let AI write the story', Icons.auto_stories_outlined);
     return HeroPanel(
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -269,6 +277,9 @@ class _TripHero extends StatelessWidget {
           Expanded(child: Eyebrow('${trip['destination']}', color: palette.ember, maxLines: 1)),
           if (trip['is_public'] == true) ...[
             const StatusChip('Open', tone: ChipTone.jade),
+            const SizedBox(width: 6),
+          ] else if (trip['trip_type'] == 'solo') ...[
+            const StatusChip('Solo', icon: Icons.person_outline),
             const SizedBox(width: 6),
           ],
           StatusChip(trip['my_role'] == 'owner' ? 'Host' : 'Member', tone: ChipTone.ember),

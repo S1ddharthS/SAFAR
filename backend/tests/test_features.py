@@ -196,3 +196,22 @@ def test_invite_code_is_reused_and_visible(client, make_user):
     assert first["code"] == again["code"] and len(first["code"]) == 6
     fresh = client.post(f"/trips/{trip['id']}/invites", params={"fresh": True}, headers=a["headers"]).json()
     assert fresh["code"] != first["code"]
+
+
+def test_trip_types(client, make_user):
+    from app import ai
+
+    a = make_user("Ann")
+    solo = _trip(client, a, trip_type="solo")
+    assert solo["trip_type"] == "solo" and solo["max_members"] == 1 and not solo["is_public"]
+    open_trip = _trip(client, a, trip_type="open")
+    assert open_trip["trip_type"] == "open" and open_trip["is_public"]
+    assert _trip(client, a)["trip_type"] == "friends"
+
+    # Switching a solo trip to open lists it and makes room for others.
+    r = client.patch(f"/trips/{solo['id']}", json={"trip_type": "open"}, headers=a["headers"]).json()
+    assert r["is_public"] and r["max_members"] >= 2
+    # Turning off "open" from settings makes it a friends trip.
+    r = client.patch(f"/trips/{open_trip['id']}", json={"trip_type": "friends"}, headers=a["headers"]).json()
+    assert not r["is_public"] and r["trip_type"] == "friends"
+    assert "SOLO" in ai.TRIP_STYLE["solo"]

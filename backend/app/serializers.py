@@ -50,6 +50,7 @@ def trip_summary(db: Session, trip: Trip, viewer_id: str | None = None) -> dict:
         "travellers": trip.travellers,
         "is_public": trip.is_public,
         "discoverable": bool(trip.discoverable),
+        "trip_type": "open" if trip.is_public else (trip.trip_type or "friends"),
         "max_members": trip.max_members,
         "member_count": members,
         "seats_left": max(trip.max_members - members, 0),

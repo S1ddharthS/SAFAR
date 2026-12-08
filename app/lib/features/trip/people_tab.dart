@@ -78,8 +78,10 @@ class PeopleTab extends ConsumerWidget {
               ],
             ]),
           ),
-          const SizedBox(height: 14),
-          InviteCodeCard(tripId: _id, compact: true),
+          if (trip['trip_type'] != 'solo') ...[
+            const SizedBox(height: 14),
+            InviteCodeCard(tripId: _id, compact: true),
+          ],
           if (trip['is_public'] != true && isOwner) ...[
             const SizedBox(height: 12),
             const InfoBanner(

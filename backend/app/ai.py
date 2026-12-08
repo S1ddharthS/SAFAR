@@ -209,6 +209,24 @@ Rules:
 - If a budget is given, the plan must fit inside it."""
 
 
+TRIP_STYLE = {
+    "solo": (
+        "Trip style: SOLO traveller. Prefer well-reviewed hostels, homestays or safe central hotels; "
+        "activities that work alone or let you meet people (walking tours, cafes, group treks, cooking classes); "
+        "avoid isolated spots after dark; budget is for one person; add a short safety tip to stays and night items."
+    ),
+    "friends": (
+        "Trip style: group of FRIENDS. Prefer group-friendly stays (villas, homestays, adjoining rooms), "
+        "shared transport (one cab or tempo traveller), and activities that are fun together."
+    ),
+    "open": (
+        "Trip style: OPEN trip with travellers who may not know each other yet. Day 1 starts with an easy, "
+        "public meet-up point (a well-known cafe or landmark), prices are per person, "
+        "and activities are social and easy to split."
+    ),
+}
+
+
 def plan_trip(
     prompt: str,
     days: int | None = None,
@@ -216,8 +234,11 @@ def plan_trip(
     travellers: int | None = None,
     start_date: date | None = None,
     interests: list[str] | None = None,
+    trip_type: str | None = None,
 ) -> tuple[dict, str]:
     lines = [f"Traveller request: {prompt.strip()}"]
+    if trip_type in TRIP_STYLE:
+        lines.append(TRIP_STYLE[trip_type])
     if days:
         lines.append(f"Number of days: {days}")
     if travellers:
