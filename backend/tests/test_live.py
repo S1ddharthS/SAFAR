@@ -91,3 +91,43 @@ def test_rating_note_and_stop_checklist(client, make_user):
     assert s["my_rating"] == 5 and s["my_note"] == "best view"
     assert [c["text"] for c in s["checklist"]] == ["Carry ID"]
     assert client.post(f"/trips/{tid}/stops/1/99/reach", headers=host["headers"]).status_code == 404
+
+
+def test_end_early_resume_and_memories(client, make_user):
+    host, friend, stranger = make_user("Host"), make_user("Friend"), make_user("Stranger")
+    trip = _trip(client, host)
+    tid = trip["id"]
+    client.patch(f"/trips/{tid}", json={"trip_type": "open"}, headers=host["headers"])
+    _join(client, trip, host, friend)
+    client.post(f"/trips/{tid}/start", headers=host["headers"])
+
+    assert client.post(f"/trips/{tid}/end", headers=friend["headers"]).status_code == 403
+    r = client.post(f"/trips/{tid}/end", headers=host["headers"]).json()
+    assert r["status"] == "ended" and r["can_resume"]
+    msgs = client.get(f"/trips/{tid}/messages", headers=host["headers"]).json()
+    texts = [m["text"] for m in (msgs if isinstance(msgs, list) else msgs["messages"])]
+    assert any("ended the trip early" in t for t in texts)
+
+    # Ended trips are memories: no restart, no stop changes, not on Explore, no join requests.
+    assert client.post(f"/trips/{tid}/start", headers=host["headers"]).status_code == 409
+    assert client.post(f"/trips/{tid}/stops/1/0/reach", headers=host["headers"]).status_code == 409
+    assert all(t["id"] != tid for t in client.get("/explore", headers=stranger["headers"]).json())
+    assert client.post(f"/trips/{tid}/join-requests", json={"message": "hi"}, headers=stranger["headers"]).status_code == 409
+    summary = next(t for t in client.get("/trips", headers=friend["headers"]).json() if t["id"] == tid)
+    assert summary["status"] == "ended" and summary["is_over"]
+
+    # Ended by mistake: the host can resume while the dates are on.
+    assert client.post(f"/trips/{tid}/resume", headers=host["headers"]).json()["status"] == "live"
+
+
+def test_live_trip_auto_ends_after_dates():
+    from app import trip_state
+
+    t = Trip(status="live", start_date=date(2027, 1, 10), end_date=date(2027, 1, 12))
+    assert trip_state.effective_status(t, date(2027, 1, 13)) == "live"  # grace day
+    assert trip_state.effective_status(t, date(2027, 1, 14)) == "ended"
+    assert trip_state.is_over(t, date(2027, 1, 14))
+    t.status = "ended"
+    assert trip_state.can_resume(t, date(2027, 1, 12)) and not trip_state.can_resume(t, date(2027, 1, 20))
+    # A planned trip whose dates passed is over too.
+    assert trip_state.is_over(Trip(status="planned", end_date=date(2027, 1, 12)), date(2027, 1, 13))

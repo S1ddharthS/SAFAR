@@ -300,13 +300,15 @@ class _OverviewSection extends ConsumerWidget {
     final liveNow = trip['status'] == 'live';
     final start = parseDate(trip['start_date']);
     final today = DateUtils.dateOnly(DateTime.now());
+    final endedJourney = trip['status'] == 'ended' && trip['started_at'] != null;
     final startable = plan != null &&
+        trip['is_over'] != true &&
         (trip['status'] ?? 'planned') == 'planned' &&
         (start == null || !today.isBefore(DateUtils.dateOnly(start).subtract(const Duration(days: 1))));
 
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      if (liveNow || startable) ...[
-        _JourneyBanner(tripId: id, live: liveNow, host: trip['my_role'] == 'owner'),
+      if (liveNow || startable || endedJourney) ...[
+        _JourneyBanner(tripId: id, live: liveNow, ended: endedJourney, host: trip['my_role'] == 'owner'),
         const SizedBox(height: 12),
       ],
       if (pendingRequests > 0) ...[
@@ -727,15 +729,16 @@ class _VotesTile extends ConsumerWidget {
 /// Solo trips: safety first, then optional travel buddies.
 /// Big "Start trip" / "Continue journey" card at the top of the trip page.
 class _JourneyBanner extends StatelessWidget {
-  const _JourneyBanner({required this.tripId, required this.live, required this.host});
+  const _JourneyBanner({required this.tripId, required this.live, required this.host, this.ended = false});
   final String tripId;
   final bool live;
   final bool host;
+  final bool ended;
 
   @override
   Widget build(BuildContext context) {
     final palette = context.safar;
-    final color = live ? palette.rose : palette.ember;
+    final color = ended ? palette.jade : live ? palette.rose : palette.ember;
     return InkWell(
       borderRadius: BorderRadius.circular(20),
       onTap: () => context.push('/trip/$tripId/live'),
@@ -747,15 +750,17 @@ class _JourneyBanner extends StatelessWidget {
           border: Border.all(color: color.withValues(alpha: 0.5)),
         ),
         child: Row(children: [
-          Text(live ? '🧭' : '🚀', style: const TextStyle(fontSize: 34)),
+          Text(ended ? '📖' : live ? '🧭' : '🚀', style: const TextStyle(fontSize: 34)),
           const SizedBox(width: 14),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(live ? "LIVE · You're on the trip" : "It's trip time!",
+              Text(ended ? 'Trip ended · Your journey' : live ? "LIVE · You're on the trip" : "It's trip time!",
                   style: TextStyle(fontFamily: kSerif, fontSize: 18, fontWeight: FontWeight.w700, color: palette.ink)),
               const SizedBox(height: 2),
               Text(
-                live
+                ended
+                    ? 'See every place you stamped, your photos and notes.'
+                    : live
                     ? 'Mark places as reached, add photos, get the route to the next one.'
                     : host
                         ? 'Start the trip and SAFAR follows the plan with you.'

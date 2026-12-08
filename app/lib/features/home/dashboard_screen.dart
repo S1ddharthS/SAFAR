@@ -6,7 +6,7 @@ import '../../core/data.dart';
 import '../../core/session.dart';
 import '../../core/widgets.dart';
 import '../notifications/notifications_screen.dart';
-import 'my_trips_screen.dart' show joinWithCode, splitTrips;
+import 'my_trips_screen.dart' show joinWithCode, splitTrips, tripIsOver;
 
 class DashboardScreen extends ConsumerWidget {
   const DashboardScreen({super.key});
@@ -121,7 +121,8 @@ class DashboardScreen extends ConsumerWidget {
                 builder: (list) {
                   if (list.isEmpty) return const _EmptyDashboard();
                   final (upcoming, past) = splitTrips(list);
-                  final hero = upcoming.isNotEmpty ? upcoming.first : list.first;
+                  // Live trip first, then the next one; with nothing ahead, the latest memory.
+                  final hero = upcoming.isNotEmpty ? upcoming.first : (past.isNotEmpty ? past.first : list.first);
                   final others = list.where((t) => t['id'] != hero['id']).take(4).toList();
                   return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     _TripHero(trip: hero),
@@ -255,12 +256,15 @@ class _TripHero extends StatelessWidget {
     final daysAway = start?.difference(DateTime.now()).inDays;
     final hasPlan = trip['has_plan'] == true;
     final liveNow = trip['status'] == 'live';
+    final over = tripIsOver(trip);
     final today = DateUtils.dateOnly(DateTime.now());
-    final startable = hasPlan &&
+    final startable = hasPlan && !over &&
         (trip['status'] ?? 'planned') == 'planned' &&
         trip['my_role'] == 'owner' &&
         (start == null || !today.isBefore(DateUtils.dateOnly(start).subtract(const Duration(days: 1))));
-    final (nextTitle, nextReason, nextIcon) = liveNow
+    final (nextTitle, nextReason, nextIcon) = over
+        ? ('Relive it ✨', 'Make the AI album, settle up and look back at your journey', Icons.auto_stories_outlined)
+        : liveNow
         ? ("You're on the trip! 🧭", "Follow today's places, add photos, get the next route", Icons.explore_outlined)
         : startable
             ? ('Trip time! 🚀', 'Start the trip and follow the plan place by place', Icons.rocket_launch_outlined)
@@ -287,6 +291,9 @@ class _TripHero extends StatelessWidget {
           Expanded(child: Eyebrow('${trip['destination']}', color: palette.ember, maxLines: 1)),
           if (liveNow) ...[
             const StatusChip('LIVE', tone: ChipTone.rose, icon: Icons.circle),
+            const SizedBox(width: 6),
+          ] else if (over) ...[
+            const StatusChip('Memory', icon: Icons.auto_stories_outlined),
             const SizedBox(width: 6),
           ],
           if (trip['is_public'] == true) ...[
@@ -338,8 +345,11 @@ class _TripHero extends StatelessWidget {
           Expanded(
             child: FilledButton.icon(
               onPressed: () => context.push(liveNow || startable ? '/trip/${trip['id']}/live' : '/trip/${trip['id']}'),
-              icon: Icon(liveNow ? Icons.explore_outlined : startable ? Icons.rocket_launch_outlined : Icons.arrow_forward_rounded, size: 17),
-              label: Text(liveNow ? 'Continue journey' : startable ? 'Start trip' : 'Open trip'),
+              icon: Icon(
+                over ? Icons.auto_stories_outlined : liveNow ? Icons.explore_outlined : startable ? Icons.rocket_launch_outlined : Icons.arrow_forward_rounded,
+                size: 17,
+              ),
+              label: Text(over ? 'Open memories' : liveNow ? 'Continue journey' : startable ? 'Start trip' : 'Open trip'),
             ),
           ),
           const SizedBox(width: 8),

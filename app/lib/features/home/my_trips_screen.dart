@@ -6,22 +6,36 @@ import '../../core/api.dart';
 import '../../core/data.dart';
 import '../../core/widgets.dart';
 
-/// Splits trips into (upcoming, past), upcoming sorted soonest first.
-(List<Json>, List<Json>) splitTrips(List<Json> list) {
+/// A trip is a memory once the host ended it (or it auto-ended), or its dates are over.
+bool tripIsOver(Json t) {
+  if (t['is_over'] == true || t['status'] == 'ended') return true;
+  if (t['status'] == 'live') return false;
   final now = DateTime.now();
-  final today = DateTime(now.year, now.month, now.day);
+  final end = parseDate(t['end_date']) ?? parseDate(t['start_date']);
+  return end != null && end.isBefore(DateTime(now.year, now.month, now.day));
+}
+
+/// Splits trips into (upcoming, memories). Live trips come first, then soonest.
+(List<Json>, List<Json>) splitTrips(List<Json> list) {
   final upcoming = <Json>[];
   final past = <Json>[];
   for (final t in list) {
-    final end = parseDate(t['end_date']) ?? parseDate(t['start_date']);
-    (end == null || !end.isBefore(today) ? upcoming : past).add(t);
+    (tripIsOver(t) ? past : upcoming).add(t);
   }
   int byStart(Json a, Json b) =>
       (parseDate(a['start_date']) ?? DateTime(2100)).compareTo(parseDate(b['start_date']) ?? DateTime(2100));
-  upcoming.sort(byStart);
-  past.sort((a, b) => byStart(b, a));
+  upcoming.sort((a, b) {
+    final live = (b['status'] == 'live' ? 1 : 0) - (a['status'] == 'live' ? 1 : 0);
+    return live != 0 ? live : byStart(a, b);
+  });
+  int byEnd(Json a, Json b) => (serverDate(b['ended_at']) ?? parseDate(b['end_date']) ?? DateTime(1900))
+      .compareTo(serverDate(a['ended_at']) ?? parseDate(a['end_date']) ?? DateTime(1900));
+  past.sort(byEnd);
   return (upcoming, past);
 }
+
+DateTime? serverDate(dynamic iso) =>
+    iso is String && iso.isNotEmpty ? DateTime.tryParse(iso.endsWith('Z') || iso.contains('+') ? iso : '${iso}Z') : null;
 
 Future<void> joinWithCode(BuildContext context, WidgetRef ref) async {
   final code = await askText(
@@ -121,7 +135,7 @@ class _MyTripsScreenState extends ConsumerState<MyTripsScreen> {
                   onSelected: (f) => setState(() => _filter = f),
                   items: [
                     SafarTabItem(value: _Filter.upcoming, label: 'Upcoming (${upcoming.length})', icon: Icons.flight_takeoff),
-                    SafarTabItem(value: _Filter.past, label: 'Past (${past.length})', icon: Icons.history),
+                    SafarTabItem(value: _Filter.past, label: 'Memories (${past.length})', icon: Icons.auto_stories_outlined),
                     SafarTabItem(value: _Filter.hosting, label: 'Hosting (${hosting.length})', icon: Icons.star_outline),
                   ],
                 ),

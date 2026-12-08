@@ -3,6 +3,7 @@
 from sqlalchemy.orm import Session
 
 from app.models import Album, JoinRequest, Message, Photo, Trip, TripMember, User
+from app import trip_state
 
 
 def upload_url(rel_path: str) -> str:
@@ -51,8 +52,10 @@ def trip_summary(db: Session, trip: Trip, viewer_id: str | None = None) -> dict:
         "is_public": trip.is_public,
         "discoverable": bool(trip.discoverable),
         "trip_type": "open" if trip.is_public else (trip.trip_type or "friends"),
-        "status": trip.status or "planned",
+        "status": trip_state.effective_status(trip),
+        "is_over": trip_state.is_over(trip),
         "started_at": trip.started_at.isoformat() if trip.started_at else None,
+        "ended_at": trip.ended_at.isoformat() if trip.ended_at else None,
         "max_members": trip.max_members,
         "member_count": members,
         "seats_left": max(trip.max_members - members, 0),

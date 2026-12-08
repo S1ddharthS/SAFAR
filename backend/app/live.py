@@ -2,21 +2,26 @@
 
 from __future__ import annotations
 
-from datetime import date, datetime, timedelta
-from zoneinfo import ZoneInfo
+from datetime import date, timedelta
 
 from sqlalchemy.orm import Session
 
-from app.config import settings
-from app.models import ChecklistItem, Photo, StopVisit, Trip
+from app import trip_state
+from app.models import ChecklistItem, Photo, StopVisit, Trip, utcnow
 from app.serializers import iso, upload_url
 
 # How far along a place is. The group shows the furthest any member has got.
 RANK = {"": 0, "on_way": 1, "reached": 2, "skipped": 3, "left": 4}
 
 
-def local_today() -> date:
-    return datetime.now(ZoneInfo(settings.trip_tz)).date()
+local_today = trip_state.local_today
+
+
+def auto_end(db: Session, trip: Trip) -> None:
+    """Close a live trip whose dates are well over. Caller commits."""
+    if trip.status == "live" and trip_state.effective_status(trip) == "ended":
+        trip.status = "ended"
+        trip.ended_at = trip.ended_at or utcnow()
 
 
 def plan_days(trip: Trip) -> list[dict]:
@@ -117,9 +122,13 @@ def live_payload(db: Session, trip: Trip, user_id: str, day: int | None = None) 
         "trip_id": trip.id,
         "title": trip.title,
         "trip_type": trip.trip_type,
-        "status": trip.status or "planned",
+        "status": trip_state.effective_status(trip),
         "started_at": iso(trip.started_at),
+        "ended_at": iso(trip.ended_at),
         "can_start": can_start(trip),
+        "can_resume": trip_state.can_resume(trip),
+        "places_left_today": sum(1 for s in stops if RANK.get(s["status"], 0) < RANK["skipped"]),
+        "days_left": max(0, len(days) - current_day),
         "is_owner": trip.owner_id == user_id,
         "today_day": current_day,
         "total_days": len(days),

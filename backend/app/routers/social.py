@@ -12,6 +12,7 @@ from app.models import JoinRequest, MatchNotice, Trip, TripInvitation, TripMembe
 from app.notify import notify, system_message
 from app.schemas import InvitationIn, JoinRequestIn
 from app.serializers import iso, join_request_out, member_count, trip_summary
+from app import trip_state
 
 router = APIRouter(tags=["social"])
 
@@ -73,7 +74,7 @@ def explore(
     wanted = place_keys(q) if q.strip() else set()
     results = []
     for trip in trips:
-        if trip.id in my_trip_ids:
+        if trip.id in my_trip_ids or trip_state.is_over(trip):
             continue
         if (trip.end_date or trip.start_date) and (trip.end_date or trip.start_date) < today:
             continue
@@ -100,6 +101,8 @@ def request_to_join(trip_id: str, body: JoinRequestIn, user: User = Depends(curr
     trip = get_trip(db, trip_id)
     if not trip.is_public:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Trip not found")
+    if trip_state.is_over(trip):
+        raise HTTPException(status.HTTP_409_CONFLICT, "This trip has already ended")
     if membership(db, trip_id, user.id):
         raise HTTPException(status.HTTP_409_CONFLICT, "You are already in this trip")
     if member_count(db, trip_id) >= trip.max_members:
@@ -190,7 +193,7 @@ def find_matches(db: Session, trip: Trip, interests: set[str]) -> list[tuple[Tri
     out = []
     candidates = db.query(Trip).filter((Trip.is_public.is_(True)) | (Trip.discoverable.is_(True)), Trip.id != trip.id)
     for other in candidates.all():
-        if other.owner_id in member_ids or not same_place(trip, other):
+        if other.owner_id in member_ids or trip_state.is_over(other) or not same_place(trip, other):
             continue
         if (other.end_date or other.start_date) and (other.end_date or other.start_date) < today:
             continue

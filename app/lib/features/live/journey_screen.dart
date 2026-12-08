@@ -10,6 +10,7 @@ import 'package:image_picker/image_picker.dart';
 
 import '../../core/api.dart';
 import '../../core/data.dart';
+import '../../core/device.dart' show serverTime;
 import '../../core/session.dart';
 import '../../core/widgets.dart';
 import '../trip/expenses_screen.dart' show AddExpenseSheet;
@@ -252,11 +253,22 @@ class _JourneyScreenState extends ConsumerState<JourneyScreen> {
   }
 
   Future<void> _end() async {
+    final left = _data?['places_left_today'] as int? ?? 0;
+    final days = _data?['days_left'] as int? ?? 0;
+    final early = left > 0 || days > 0;
+    final what = [
+      if (left > 0) '$left place${left == 1 ? '' : 's'} today',
+      if (days > 0) '$days more day${days == 1 ? '' : 's'}',
+    ].join(' and ');
     final ok = await showDialog<bool>(
       context: context,
       builder: (c) => AlertDialog(
-        title: const Text('End the trip?'),
-        content: const Text('Everyone gets a note to settle up and make the album.'),
+        title: Text(early ? 'End the trip early?' : 'End the trip?'),
+        content: Text(
+          '${early ? 'You still have $what planned. ' : ''}'
+          'The trip moves to Memories and everyone gets a note to settle up and make the album.'
+          '${early ? '\n\nEnded by mistake? You can resume it while the dates are on.' : ''}',
+        ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Not yet')),
           FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('End trip 🏁')),
@@ -266,9 +278,18 @@ class _JourneyScreenState extends ConsumerState<JourneyScreen> {
     if (ok != true) return;
     final res = await _post('/trips/$_id/end');
     if (res == null || !mounted) return;
+    HapticFeedback.mediumImpact();
     ref.invalidate(tripProvider(_id));
     ref.invalidate(myTripsProvider);
-    context.pushReplacement('/trip/$_id');
+    toast(context, "🏁 Trip ended. It's in your Memories now.");
+  }
+
+  Future<void> _resume() async {
+    final res = await _post('/trips/$_id/resume');
+    if (res == null || !mounted) return;
+    ref.invalidate(tripProvider(_id));
+    ref.invalidate(myTripsProvider);
+    toast(context, '▶️ Trip resumed. Welcome back!');
   }
 
   void _switchDay(int day) {
@@ -310,8 +331,13 @@ class _JourneyScreenState extends ConsumerState<JourneyScreen> {
             actions: [
               if (live)
                 Padding(
-                  padding: const EdgeInsets.only(right: 14),
+                  padding: EdgeInsets.only(right: data['is_owner'] == true ? 0 : 14),
                   child: _LivePill(color: palette.rose),
+                ),
+              if (live && data['is_owner'] == true)
+                PopupMenuButton<String>(
+                  onSelected: (v) => v == 'end' ? _end() : null,
+                  itemBuilder: (_) => const [PopupMenuItem(value: 'end', child: Text('🏁  End trip'))],
                 ),
             ],
           ),
@@ -336,7 +362,15 @@ class _JourneyScreenState extends ConsumerState<JourneyScreen> {
                   ]),
                 ),
               const SizedBox(height: 14),
-              if (!live) _StartCard(data: data, color: _color, onStart: _start),
+              if (data['status'] == 'ended')
+                _EndedCard(
+                  data: data,
+                  onResume: data['is_owner'] == true && data['can_resume'] == true ? _resume : null,
+                  onAlbum: () => context.push('/trip/$_id/albums'),
+                  onSettle: () => context.push('/trip/$_id/expenses'),
+                )
+              else if (!live)
+                _StartCard(data: data, color: _color, onStart: _start),
               if (live) _Footsteps(done: data['progress']['done'] as int, total: data['progress']['total'] as int, color: _color),
               const SizedBox(height: 18),
               for (var i = 0; i < stops.length; i++) ...[
@@ -610,6 +644,50 @@ class _StartCard extends StatelessWidget {
             ),
           ),
         ],
+      ]),
+    );
+  }
+}
+
+/// Shown once the trip is over: the trail below stays as a read-only memory.
+class _EndedCard extends StatelessWidget {
+  const _EndedCard({required this.data, required this.onAlbum, required this.onSettle, this.onResume});
+  final Json data;
+  final VoidCallback onAlbum;
+  final VoidCallback onSettle;
+  final VoidCallback? onResume;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.safar;
+    final ended = serverTime(data['ended_at']);
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    return Container(
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(colors: [palette.jade.withValues(alpha: 0.2), palette.raised]),
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(color: palette.jade.withValues(alpha: 0.4)),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const Text('🏁 📖', style: TextStyle(fontSize: 30)),
+        const SizedBox(height: 8),
+        Text('This trip is a memory now',
+            style: TextStyle(fontFamily: kSerif, fontSize: 21, fontWeight: FontWeight.w700, color: palette.ink)),
+        const SizedBox(height: 4),
+        Text(
+          '${ended != null ? 'Ended on ${ended.day} ${months[ended.month - 1]}. ' : ''}'
+          'Your stamps, photos and notes are kept below. Turn them into an album!',
+          style: context.texts.bodySmall?.copyWith(height: 1.45),
+        ),
+        const SizedBox(height: 14),
+        Row(children: [
+          Expanded(child: FilledButton(onPressed: onAlbum, child: const Text('📖 Make album'))),
+          const SizedBox(width: 10),
+          Expanded(child: OutlinedButton(onPressed: onSettle, child: const Text('💸 Settle up'))),
+        ]),
+        if (onResume != null)
+          Center(child: TextButton(onPressed: onResume, child: const Text('Ended by mistake? Resume trip'))),
       ]),
     );
   }

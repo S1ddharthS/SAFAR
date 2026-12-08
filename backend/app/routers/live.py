@@ -23,6 +23,10 @@ def _host(trip: Trip, user: User) -> None:
 @router.get("/trips/{trip_id}/live")
 def get_live(trip_id: str, day: int | None = None, user: User = Depends(current_user), db: Session = Depends(get_db)):
     trip = require_member(db, trip_id, user)
+    if trip.status == "live" and live.trip_state.effective_status(trip) == "ended":
+        live.auto_end(db, trip)
+        system_message(db, trip.id, "🏁 The trip dates are over, so the trip was ended. Time for the album!")
+        db.commit()
     return live.live_payload(db, trip, user.id, day)
 
 
@@ -32,6 +36,8 @@ def start_trip(trip_id: str, user: User = Depends(current_user), db: Session = D
     _host(trip, user)
     if not trip.plan_json:
         raise HTTPException(status.HTTP_409_CONFLICT, "Make a plan first, then start the trip")
+    if trip.status == "ended":
+        raise HTTPException(status.HTTP_409_CONFLICT, "This trip has ended. The host can resume it instead.")
     if trip.status != "live":
         trip.status, trip.started_at, trip.ended_at = "live", utcnow(), None
         system_message(db, trip.id, f"🚀 {user.name} started the trip. Have fun!")
@@ -45,12 +51,31 @@ def start_trip(trip_id: str, user: User = Depends(current_user), db: Session = D
 def end_trip(trip_id: str, user: User = Depends(current_user), db: Session = Depends(get_db)):
     trip = require_member(db, trip_id, user)
     _host(trip, user)
-    if trip.status == "live":
-        trip.status, trip.ended_at = "ended", utcnow()
-        system_message(db, trip.id, f"🏁 {user.name} ended the trip. Time to settle up and make the album!")
-        notify_trip(db, trip, "trip_ended", f"🏁 {trip.title} is over",
-                    "Settle up and turn your photos into an album.", f"/trip/{trip.id}", user.id)
-        db.commit()
+    if trip.status != "live":
+        raise HTTPException(status.HTTP_409_CONFLICT, "Only a trip that is on can be ended")
+    days_left = max(0, len(live.plan_days(trip)) - live.today_day(trip))
+    early = days_left > 0 or (trip.end_date is not None and live.local_today() < trip.end_date)
+    trip.status, trip.ended_at = "ended", utcnow()
+    system_message(
+        db, trip.id,
+        f"🏁 {user.name} ended the trip{' early' if early else ''}. Time to settle up and make the album!",
+    )
+    notify_trip(db, trip, "trip_ended", f"🏁 {trip.title} is over",
+                "Settle up and turn your photos into an album.", f"/trip/{trip.id}", user.id)
+    db.commit()
+    return live.live_payload(db, trip, user.id)
+
+
+@router.post("/trips/{trip_id}/resume")
+def resume_trip(trip_id: str, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """Undo "End trip" (ended by mistake) while the trip dates are not over."""
+    trip = require_member(db, trip_id, user)
+    _host(trip, user)
+    if not live.trip_state.can_resume(trip):
+        raise HTTPException(status.HTTP_409_CONFLICT, "This trip's dates are over, so it stays a memory")
+    trip.status, trip.ended_at = "live", None
+    system_message(db, trip.id, f"▶️ {user.name} resumed the trip")
+    db.commit()
     return live.live_payload(db, trip, user.id)
 
 
@@ -76,8 +101,11 @@ def stop_action(
     trip = require_member(db, trip_id, user)
     if action not in ACTIONS and action != "undo":
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Unknown action")
-    if trip.status != "live":
-        raise HTTPException(status.HTTP_409_CONFLICT, "Start the trip first")
+    if trip.status != "live" or live.trip_state.effective_status(trip) != "live":
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            "This trip has ended" if trip.status == "ended" or trip.status == "live" else "Start the trip first",
+        )
     item = _stop(trip, day, index)
     name = str(item.get("name", ""))[:200]
     visit = (
