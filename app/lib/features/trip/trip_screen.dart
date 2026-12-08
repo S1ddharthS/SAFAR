@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:share_plus/share_plus.dart';
 
 import '../../core/api.dart';
 import '../../core/data.dart';
@@ -9,6 +8,7 @@ import '../../core/session.dart';
 import '../../core/widgets.dart';
 import '../notifications/notifications_screen.dart' show CountBadge;
 import '../planner/plan_view.dart';
+import 'invite_widgets.dart';
 
 /// Trip workspace: header + segmented sections. Each section links to its own screen.
 class TripScreen extends ConsumerWidget {
@@ -30,14 +30,8 @@ class TripScreen extends ConsumerWidget {
   }
 }
 
-Future<void> shareInvite(BuildContext context, WidgetRef ref, String tripId) async {
-  try {
-    final res = await ref.read(apiProvider).post('/trips/$tripId/invites') as Map;
-    await Share.share('${res['share_text']}\n\nOpen SAFAR → Trips → Join with code');
-  } catch (e) {
-    if (context.mounted) toast(context, e.toString(), error: true);
-  }
-}
+/// Shows the trip's invite code with Copy / Share.
+Future<void> shareInvite(BuildContext context, WidgetRef ref, String tripId) => showInviteSheet(context, tripId);
 
 enum _Section { overview, plan, people, spend, memories }
 
@@ -285,7 +279,32 @@ class _OverviewSection extends ConsumerWidget {
                 ? ('Create the AI album', '$photos photos ready to become a story', Icons.auto_stories_outlined, 'albums')
                 : ('Share your album', 'Export it as a PDF photo book', Icons.ios_share_outlined, 'albums');
 
+    final pendingRequests = trip['my_role'] == 'owner'
+        ? (ref.watch(joinRequestsProvider(id)).valueOrNull ?? const []).where((r) => r['status'] == 'pending').length
+        : 0;
+
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      if (pendingRequests > 0) ...[
+        SafarCard(
+          onTap: () => onSection(_Section.people),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          color: context.safar.jadeSoft.withValues(alpha: 0.7),
+          borderColor: context.safar.jade.withValues(alpha: 0.4),
+          child: Row(children: [
+            IconBox(Icons.waving_hand_outlined, size: 34, color: context.safar.jade, background: context.safar.surface),
+            const SizedBox(width: 11),
+            Expanded(
+              child: Text(
+                pendingRequests == 1 ? '1 person wants to join' : '$pendingRequests people want to join',
+                style: context.texts.titleSmall,
+              ),
+            ),
+            Text('Review', style: context.texts.labelMedium?.copyWith(color: context.safar.jade)),
+            Icon(Icons.chevron_right, size: 18, color: context.safar.jade),
+          ]),
+        ),
+        const SizedBox(height: 12),
+      ],
       SafarCard(
         onTap: () => context.push('/trip/$id/$nextRoute'),
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
@@ -512,29 +531,28 @@ class _PeopleSection extends ConsumerWidget {
           ],
         ]),
       ),
-      const SizedBox(height: 14),
       if (isOwner) ...[
-        SafarActionTile(
-          icon: Icons.waving_hand_outlined,
-          label: pending == 0 ? 'No pending join requests' : '$pending join request(s)',
-          caption: trip['is_public'] == true ? 'Your trip is open on Explore' : 'Make it an Open trip to get requests',
-          trailing: pending > 0 ? StatusChip('$pending new', tone: ChipTone.ember) : null,
-          onTap: () => context.push('/trip/$id/people'),
+        const SizedBox(height: 20),
+        SectionHeader(
+          eyebrow: trip['is_public'] == true ? 'From Explore' : 'Open trips only',
+          title: pending == 0 ? 'Join requests' : 'Join requests ($pending)',
         ),
-        const SizedBox(height: 10),
+        JoinRequestsPanel(
+          tripId: id,
+          emptyText: trip['is_public'] == true
+              ? 'No requests right now. Travellers on Explore can ask to join.'
+              : 'Make it an Open trip (⋮ → Trip settings) to get requests from travellers.',
+        ),
       ],
+      const SizedBox(height: 20),
+      const SectionHeader(eyebrow: 'Friends', title: 'Invite with a code'),
+      InviteCodeCard(tripId: id),
+      const SizedBox(height: 14),
       SafarActionTile(
         icon: Icons.connect_without_contact,
         label: 'Travellers going your way',
         caption: matches == null ? 'Same place, overlapping dates' : '$matches matching trip(s) on overlapping dates',
         onTap: () => context.push('/trip/$id/people'),
-      ),
-      const SizedBox(height: 10),
-      SafarActionTile(
-        icon: Icons.person_add_alt_1_outlined,
-        label: 'Invite friends',
-        caption: 'Share a 6-letter code',
-        onTap: () => shareInvite(context, ref, id),
       ),
     ]);
   }

@@ -186,3 +186,13 @@ def test_stock_cover_until_own_photos(client, make_user, monkeypatch):
     trip = _trip(client, a, title="Hills", destination="Munnar")
     t = client.get(f"/trips/{trip['id']}", headers=a["headers"]).json()
     assert t["cover_url"] == "https://images.example/munnar.jpg" and t["cover_credit"] == "Asha · Unsplash"
+
+
+def test_invite_code_is_reused_and_visible(client, make_user):
+    a = make_user("Ann")
+    trip = _trip(client, a)
+    first = client.get(f"/trips/{trip['id']}/invite", headers=a["headers"]).json()
+    again = client.post(f"/trips/{trip['id']}/invites", headers=a["headers"]).json()
+    assert first["code"] == again["code"] and len(first["code"]) == 6
+    fresh = client.post(f"/trips/{trip['id']}/invites", params={"fresh": True}, headers=a["headers"]).json()
+    assert fresh["code"] != first["code"]

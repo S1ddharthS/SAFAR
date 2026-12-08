@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../core/api.dart';
 import '../../core/data.dart';
 import '../../core/widgets.dart';
+import 'invite_widgets.dart';
 import 'trip_screen.dart' show shareInvite;
 
 class PeopleTab extends ConsumerWidget {
@@ -12,18 +13,6 @@ class PeopleTab extends ConsumerWidget {
   final Json trip;
 
   String get _id => trip['id'] as String;
-
-  Future<void> _decide(BuildContext context, WidgetRef ref, String requestId, bool approve) async {
-    try {
-      await ref.read(apiProvider).post('/join-requests/$requestId/${approve ? 'approve' : 'decline'}');
-      ref.invalidate(joinRequestsProvider(_id));
-      ref.invalidate(tripProvider(_id));
-      ref.invalidate(myRequestsProvider);
-      if (context.mounted) toast(context, approve ? 'Added to the trip' : 'Request declined');
-    } catch (e) {
-      if (context.mounted) toast(context, e.toString(), error: true);
-    }
-  }
 
   Future<void> _invite(BuildContext context, WidgetRef ref, Json match) async {
     final host = Json.from((match['host'] as Map?) ?? const {});
@@ -89,6 +78,8 @@ class PeopleTab extends ConsumerWidget {
               ],
             ]),
           ),
+          const SizedBox(height: 14),
+          InviteCodeCard(tripId: _id, compact: true),
           if (trip['is_public'] != true && isOwner) ...[
             const SizedBox(height: 12),
             const InfoBanner(
@@ -100,62 +91,7 @@ class PeopleTab extends ConsumerWidget {
           if (requests != null) ...[
             const SizedBox(height: 22),
             const SectionHeader(eyebrow: 'Waiting for you', title: 'Join requests'),
-            requests.when(
-              loading: () => const SkeletonBox(height: 80, radius: 18),
-              error: (e, _) => InfoBanner(text: '$e', tone: ChipTone.rose),
-              data: (list) {
-                final pending = list.where((r) => r['status'] == 'pending').toList();
-                if (pending.isEmpty) {
-                  return Text('No pending requests.', style: context.texts.bodySmall);
-                }
-                return Column(children: [
-                  for (final r in pending)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 10),
-                      child: SafarCard(
-                        padding: const EdgeInsets.all(14),
-                        radius: 18,
-                        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                          Row(children: [
-                            SafarAvatar(name: '${r['user']['name']}', size: 40),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                                Text('${r['user']['name']}', style: context.texts.titleSmall),
-                                Text('${r['user']['home_city'] ?? ''}', style: context.texts.bodySmall),
-                              ]),
-                            ),
-                          ]),
-                          if ('${r['message']}'.isNotEmpty) ...[
-                            const SizedBox(height: 10),
-                            Text('"${r['message']}"', style: context.texts.bodyMedium?.copyWith(fontStyle: FontStyle.italic)),
-                          ],
-                          if ('${r['user']['bio'] ?? ''}'.isNotEmpty) ...[
-                            const SizedBox(height: 4),
-                            Text('${r['user']['bio']}', style: context.texts.bodySmall),
-                          ],
-                          const SizedBox(height: 12),
-                          Row(children: [
-                            Expanded(
-                              child: OutlinedButton(
-                                onPressed: () => _decide(context, ref, r['id'] as String, false),
-                                child: const Text('Decline'),
-                              ),
-                            ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: FilledButton(
-                                onPressed: () => _decide(context, ref, r['id'] as String, true),
-                                child: const Text('Approve'),
-                              ),
-                            ),
-                          ]),
-                        ]),
-                      ),
-                    ),
-                ]);
-              },
-            ),
+            JoinRequestsPanel(tripId: _id),
           ],
           const SizedBox(height: 22),
           const SectionHeader(eyebrow: 'Matches', title: 'Travellers going your way'),

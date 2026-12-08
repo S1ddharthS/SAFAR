@@ -228,18 +228,47 @@ def remove_member(trip_id: str, user_id: str, user: User = Depends(current_user)
 _CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 
 
-@router.post("/trips/{trip_id}/invites")
-def create_invite(trip_id: str, user: User = Depends(current_user), db: Session = Depends(get_db)):
-    trip = require_member(db, trip_id, user)
-    code = "".join(secrets.choice(_CODE_ALPHABET) for _ in range(6))
+def _invite_out(invite: Invite, trip: Trip) -> dict:
+    return {
+        "code": invite.code,
+        "expires_at": invite.expires_at.isoformat(),
+        "share_text": f"Join my trip \"{trip.title}\" on SAFAR!\nInvite code: {invite.code}\n\n"
+        "Open SAFAR → Trips → Join with code.",
+    }
+
+
+def _current_invite(db: Session, trip: Trip, user: User, fresh: bool = False) -> Invite:
+    """One shared code per trip, reused until it has less than a day left."""
+    if not fresh:
+        invite = (
+            db.query(Invite)
+            .filter(Invite.trip_id == trip.id, Invite.expires_at > utcnow() + timedelta(days=1))
+            .order_by(Invite.expires_at.desc())
+            .first()
+        )
+        if invite is not None:
+            return invite
+    while True:
+        code = "".join(secrets.choice(_CODE_ALPHABET) for _ in range(6))
+        if db.get(Invite, code) is None:
+            break
     invite = Invite(code=code, trip_id=trip.id, created_by=user.id, expires_at=utcnow() + timedelta(days=7))
     db.add(invite)
     db.commit()
-    return {
-        "code": code,
-        "expires_at": invite.expires_at.isoformat(),
-        "share_text": f"Join my trip \"{trip.title}\" on SAFAR! Invite code: {code}",
-    }
+    return invite
+
+
+@router.get("/trips/{trip_id}/invite")
+def current_invite(trip_id: str, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    trip = require_member(db, trip_id, user)
+    return _invite_out(_current_invite(db, trip, user), trip)
+
+
+@router.post("/trips/{trip_id}/invites")
+def create_invite(trip_id: str, fresh: bool = False, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """Returns the trip's current code; ?fresh=true makes a new one (old codes keep working until they expire)."""
+    trip = require_member(db, trip_id, user)
+    return _invite_out(_current_invite(db, trip, user, fresh), trip)
 
 
 def _valid_invite(db: Session, code: str) -> Invite:

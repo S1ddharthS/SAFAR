@@ -34,8 +34,32 @@ Future<void> joinWithCode(BuildContext context, WidgetRef ref) async {
     capitalization: TextCapitalization.characters,
   );
   if (code == null || code.isEmpty || !context.mounted) return;
+  final clean = code.replaceAll(RegExp(r'[^A-Za-z0-9]'), '').toUpperCase();
+  Map preview;
   try {
-    final trip = await ref.read(apiProvider).post('/invites/$code/accept') as Map;
+    preview = await ref.read(apiProvider).get('/invites/$clean') as Map;
+  } catch (e) {
+    if (context.mounted) toast(context, e.toString(), error: true);
+    return;
+  }
+  if (!context.mounted) return;
+  if (preview['my_role'] != null) {
+    context.push('/trip/${preview['id']}');
+    return;
+  }
+  final ok = await showSafarSheet<bool>(
+    context,
+    builder: (c) => Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      const SafarSheetHeader(title: 'Join this trip?'),
+      TripCard(trip: Map<String, dynamic>.from(preview), onTap: () {}),
+      const SizedBox(height: 16),
+      FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Join trip')),
+      TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
+    ]),
+  );
+  if (ok != true || !context.mounted) return;
+  try {
+    final trip = await ref.read(apiProvider).post('/invites/$clean/accept') as Map;
     ref.invalidate(myTripsProvider);
     if (context.mounted) context.push('/trip/${trip['id']}');
   } catch (e) {
