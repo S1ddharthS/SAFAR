@@ -1,73 +1,41 @@
-# Dependencies & Package Managers
-node_modules/
-.venv/
+# Python
 __pycache__/
-*.pyc
+*.py[cod]
+.venv/
 .pytest_cache/
-.dart_tool/
-.flutter-plugins-dependencies
-.flutter-plugins
-.pub-cache/
-.pub/
+.claude
 
-# Builds & Outputs
-.next/
-out/
-dist/
-build/
-*.tsbuildinfo
-apps/mobile/build/
-android/app/build/
-android/.gradle/
+# Backend runtime data
+backend/.env
+backend/*.db
+backend/*.db-journal
+backend/*.db-shm
+backend/*.db-wal
+backend/uploads/
+backend/models/
 
-# Runtime Data & Local Databases
-*.db
-*.db-journal
-*.sqlite3
+# Flutter / Dart
+app/.dart_tool/
+app/build/
+app/.flutter-plugins
+app/.flutter-plugins-dependencies
+app/.packages
+app/*.iml
+app/.idea/
+app/android/.gradle/
+app/android/local.properties
+app/android/key.properties
+app/ios/Pods/
+app/ios/.symlinks/
 
-# Media & Storage Volumes (Development, Staging & Production)
-/storage/
-/storage_staging/
-services/api/storage/
-services/api/storage_staging/
-!apps/mobile/lib/core/storage/
-vibe_images/
-
-# Environment Files & Secrets
-.env
-.env.*
-!.env.example
-.env.local
-.env.*.local
-*.env
-services/api/.env
-apps/web/.env.local
-
-# Signing Credentials & Keystores
-local.properties
-key.properties
-*.jks
-*.keystore
-
-# Backups & Database Dumps
-*.dump
-backup_manifest.json
-backups/
-tools/
-
-# Logs & Temporary Workspaces
-*.log
-migrate_working_dir/
-
-# Editor / Operating System
+# OS / editors
 .DS_Store
 Thumbs.db
-.idea/
 .vscode/
-*.iml
-*.ipr
-*.iws
+.idea/
 
-# Test Coverage
-coverage/
-htmlcov/
+# local tool config (never commit)
+.mcp.json
+.claude/
+CLAUDE.md
+.mcp.json
