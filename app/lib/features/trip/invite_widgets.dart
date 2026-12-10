@@ -95,7 +95,15 @@ class InviteCodeCard extends ConsumerWidget {
               const SizedBox(width: 10),
               Expanded(
                 child: FilledButton.icon(
-                  onPressed: () => Share.share('${inv['share_text']}'),
+                  onPressed: () async {
+                    final text = '${inv['share_text']}';
+                    try {
+                      await Share.share(text);
+                    } catch (_) {
+                      await Clipboard.setData(ClipboardData(text: text));
+                      if (context.mounted) toast(context, 'Invite message copied to clipboard');
+                    }
+                  },
                   icon: const Icon(Icons.share_outlined, size: 17),
                   label: const Text('Share'),
                 ),

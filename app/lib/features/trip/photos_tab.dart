@@ -141,7 +141,7 @@ class _PhotosTabState extends ConsumerState<PhotosTab> {
         Text(
           [
             'by ${photo['user']['name']}',
-            DateFormat('d MMM, HH:mm').format(DateTime.parse('${photo['taken_at']}')),
+            if (DateTime.tryParse('${photo['taken_at'] ?? ''}') case final taken?) DateFormat('d MMM, HH:mm').format(taken),
             if ('${photo['place_name'] ?? ''}'.isNotEmpty) '${photo['place_name']}',
           ].join(' · '),
           style: c.texts.bodySmall,

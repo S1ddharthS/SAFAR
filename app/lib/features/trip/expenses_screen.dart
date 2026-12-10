@@ -92,11 +92,16 @@ class ExpensesScreen extends ConsumerWidget {
 
   Future<void> _export(BuildContext context, WidgetRef ref, Json trip) async {
     try {
-      final csv = await ref.read(apiProvider).get('/trips/$tripId/expenses/export');
-      await Share.shareXFiles(
-        [XFile.fromData(Uint8List.fromList(utf8.encode('$csv')), mimeType: 'text/csv', name: 'safar-expenses.csv')],
-        subject: '${trip['title']} expenses',
-      );
+      final csv = '${await ref.read(apiProvider).get('/trips/$tripId/expenses/export')}';
+      try {
+        await Share.shareXFiles(
+          [XFile.fromData(Uint8List.fromList(utf8.encode(csv)), mimeType: 'text/csv', name: 'safar-expenses.csv')],
+          subject: '${trip['title']} expenses',
+        );
+      } catch (_) {
+        await Clipboard.setData(ClipboardData(text: csv));
+        if (context.mounted) toast(context, 'Expenses CSV copied to clipboard');
+      }
     } catch (e) {
       if (context.mounted) toast(context, e.toString(), error: true);
     }
@@ -105,6 +110,7 @@ class ExpensesScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final trip = ref.watch(tripProvider(tripId));
+    final tripData = trip.valueOrNull;
     final expenses = ref.watch(expensesProvider(tripId));
     final balances = ref.watch(balancesProvider(tripId));
     final me = ref.watch(sessionProvider).userId;
@@ -114,20 +120,20 @@ class ExpensesScreen extends ConsumerWidget {
         leading: SafarBackButton(fallback: '/trip/$tripId'),
         title: const Text('Expenses'),
         actions: [
-          if (trip.valueOrNull != null)
+          if (tripData != null)
             IconButton(
               tooltip: 'Export CSV',
-              onPressed: () => _export(context, ref, trip.value!),
+              onPressed: () => _export(context, ref, tripData),
               icon: const Icon(Icons.ios_share_outlined),
             ),
           const SizedBox(width: 4),
         ],
       ),
-      floatingActionButton: trip.valueOrNull == null
+      floatingActionButton: tripData == null
           ? null
           : FloatingActionButton.extended(
               heroTag: 'add-expense',
-              onPressed: () => _add(context, ref, trip.value!),
+              onPressed: () => _add(context, ref, tripData),
               icon: const Icon(Icons.add),
               label: const Text('Add expense'),
             ),

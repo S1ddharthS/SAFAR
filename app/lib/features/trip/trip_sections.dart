@@ -18,13 +18,14 @@ class _TripSectionScaffold extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final trip = ref.watch(tripProvider(tripId));
+    final tripData = trip.valueOrNull;
     return Scaffold(
       appBar: AppBar(
         leading: SafarBackButton(fallback: '/trip/$tripId'),
         title: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(title),
-          if (trip.valueOrNull != null)
-            Text('${trip.value!['title']}', maxLines: 1, overflow: TextOverflow.ellipsis, style: context.texts.bodySmall),
+          if (tripData != null)
+            Text('${tripData['title']}', maxLines: 1, overflow: TextOverflow.ellipsis, style: context.texts.bodySmall),
         ]),
       ),
       body: AsyncView(

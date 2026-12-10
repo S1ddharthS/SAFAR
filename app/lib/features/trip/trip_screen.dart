@@ -103,83 +103,88 @@ class _WorkspaceState extends ConsumerState<_Workspace> {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.safar;
     return Scaffold(
-      body: RefreshIndicator(
-        onRefresh: _refresh,
-        child: CustomScrollView(
-          physics: const AlwaysScrollableScrollPhysics(),
-          slivers: [
-            SliverAppBar(
-              pinned: true,
-              leading: const SafarBackButton(),
-              title: Text('${trip['title']}', maxLines: 1, overflow: TextOverflow.ellipsis),
-              actions: [
-                if (!isSolo(trip)) IconButton(
-                  tooltip: 'Trip chat',
-                  onPressed: () async {
-                    await context.push('/trip/$id/chat');
-                    ref.invalidate(tripProvider(id));
-                  },
-                  icon: CountBadge(
-                    count: trip['unread_messages'] as int? ?? 0,
-                    child: const Icon(Icons.forum_outlined),
-                  ),
-                ),
-                IconButton(
-                  tooltip: 'AI assistant',
-                  onPressed: () => context.push('/trip/$id/assistant'),
-                  icon: const Icon(Icons.auto_awesome_outlined),
-                ),
-                if (!isSolo(trip)) IconButton(
-                  tooltip: 'Invite friends',
-                  onPressed: () => shareInvite(context, ref, id),
-                  icon: const Icon(Icons.person_add_alt_1_outlined),
-                ),
-                PopupMenuButton<String>(
-                  onSelected: (v) => v == 'settings' ? _editSettings() : _leaveOrDelete(),
-                  itemBuilder: (_) => [
-                    if (isOwner) const PopupMenuItem(value: 'settings', child: Text('Trip settings')),
-                    PopupMenuItem(value: 'leave', child: Text(isOwner ? 'Delete trip' : 'Leave trip')),
-                  ],
-                ),
-                const SizedBox(width: 4),
-              ],
-            ),
-            SliverPadding(
-              padding: const EdgeInsets.fromLTRB(18, 4, 18, 36),
-              sliver: SliverList.list(children: [
-                _HeaderBanner(trip: trip),
-                const SizedBox(height: 14),
-                SafarSegmentedBar<_Section>(
-                  selected: _section,
-                  onSelected: (s) => setState(() => _section = s),
-                  items: [
-                    const SafarTabItem(value: _Section.overview, label: 'Overview', icon: Icons.dashboard_outlined),
-                    const SafarTabItem(value: _Section.plan, label: 'Plan', icon: Icons.calendar_month_outlined),
-                    isSolo(trip)
-                        ? const SafarTabItem(value: _Section.people, label: 'Me', icon: Icons.person_pin_outlined)
-                        : const SafarTabItem(value: _Section.people, label: 'People', icon: Icons.group_outlined),
-                    const SafarTabItem(value: _Section.spend, label: 'Spend', icon: Icons.account_balance_wallet_outlined),
-                    const SafarTabItem(value: _Section.memories, label: 'Memories', icon: Icons.auto_stories_outlined),
-                  ],
-                ),
-                const SizedBox(height: 18),
-                AnimatedSwitcher(
-                  duration: const Duration(milliseconds: 200),
-                  child: KeyedSubtree(
-                    key: ValueKey(_section),
-                    child: switch (_section) {
-                      _Section.overview => _OverviewSection(trip: trip, onSection: (s) => setState(() => _section = s)),
-                      _Section.plan => _PlanSection(trip: trip),
-                      _Section.people => isSolo(trip) ? _SoloSection(trip: trip) : _PeopleSection(trip: trip),
-                      _Section.spend => _SpendSection(trip: trip),
-                      _Section.memories => _MemoriesSection(trip: trip),
+      body: ThreeUiBackdrop(
+        intensity: ThreeUiBackdropIntensity.subtle,
+        child: RefreshIndicator(
+          onRefresh: _refresh,
+          child: CustomScrollView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            slivers: [
+              SliverAppBar(
+                pinned: true,
+                backgroundColor: palette.paper.withValues(alpha: 0.85),
+                leading: const SafarBackButton(),
+                title: Text('${trip['title']}', maxLines: 1, overflow: TextOverflow.ellipsis),
+                actions: [
+                  if (!isSolo(trip)) IconButton(
+                    tooltip: 'Trip chat',
+                    onPressed: () async {
+                      await context.push('/trip/$id/chat');
+                      ref.invalidate(tripProvider(id));
                     },
+                    icon: CountBadge(
+                      count: trip['unread_messages'] as int? ?? 0,
+                      child: const Icon(Icons.forum_outlined),
+                    ),
                   ),
-                ),
-              ]),
-            ),
-          ],
+                  IconButton(
+                    tooltip: 'AI assistant',
+                    onPressed: () => context.push('/trip/$id/assistant'),
+                    icon: const Icon(Icons.auto_awesome_outlined),
+                  ),
+                  if (!isSolo(trip)) IconButton(
+                    tooltip: 'Invite friends',
+                    onPressed: () => shareInvite(context, ref, id),
+                    icon: const Icon(Icons.person_add_alt_1_outlined),
+                  ),
+                  PopupMenuButton<String>(
+                    onSelected: (v) => v == 'settings' ? _editSettings() : _leaveOrDelete(),
+                    itemBuilder: (_) => [
+                      if (isOwner) const PopupMenuItem(value: 'settings', child: Text('Trip settings')),
+                      PopupMenuItem(value: 'leave', child: Text(isOwner ? 'Delete trip' : 'Leave trip')),
+                    ],
+                  ),
+                  const SizedBox(width: 4),
+                ],
+              ),
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(18, 4, 18, 36),
+                sliver: SliverList.list(children: [
+                  _HeaderBanner(trip: trip),
+                  const SizedBox(height: 14),
+                  SafarSegmentedBar<_Section>(
+                    selected: _section,
+                    onSelected: (s) => setState(() => _section = s),
+                    items: [
+                      const SafarTabItem(value: _Section.overview, label: 'Overview', icon: Icons.dashboard_outlined),
+                      const SafarTabItem(value: _Section.plan, label: 'Plan', icon: Icons.calendar_month_outlined),
+                      isSolo(trip)
+                          ? const SafarTabItem(value: _Section.people, label: 'Me', icon: Icons.person_pin_outlined)
+                          : const SafarTabItem(value: _Section.people, label: 'People', icon: Icons.group_outlined),
+                      const SafarTabItem(value: _Section.spend, label: 'Spend', icon: Icons.account_balance_wallet_outlined),
+                      const SafarTabItem(value: _Section.memories, label: 'Memories', icon: Icons.auto_stories_outlined),
+                    ],
+                  ),
+                  const SizedBox(height: 18),
+                  AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 200),
+                    child: KeyedSubtree(
+                      key: ValueKey(_section),
+                      child: switch (_section) {
+                        _Section.overview => _OverviewSection(trip: trip, onSection: (s) => setState(() => _section = s)),
+                        _Section.plan => _PlanSection(trip: trip),
+                        _Section.people => isSolo(trip) ? _SoloSection(trip: trip) : _PeopleSection(trip: trip),
+                        _Section.spend => _SpendSection(trip: trip),
+                        _Section.memories => _MemoriesSection(trip: trip),
+                      },
+                    ),
+                  ),
+                ]),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -826,10 +831,12 @@ class _SoloSection extends ConsumerWidget {
           const SizedBox(height: 12),
           Row(children: [
             Expanded(
-              child: FilledButton.icon(
+              child: ThreeTactileButton(
+                height: 46,
+                accent: palette.jade,
                 onPressed: () => context.push('/trip/$id/safety'),
-                icon: const Icon(Icons.check_circle_outline, size: 18),
-                label: Text(contacts == 0 ? 'Set up safety' : 'I\'m safe'),
+                icon: Icons.check_circle_outline,
+                label: contacts == 0 ? 'Set up safety' : 'I\'m safe',
               ),
             ),
           ]),
@@ -1077,7 +1084,9 @@ class _PublicPreview extends ConsumerWidget {
           itemBuilder: (_) => const [PopupMenuItem(value: 'report', child: Text('Report host'))],
         ),
       ]),
-      body: ListView(padding: const EdgeInsets.fromLTRB(18, 4, 18, 28), children: [
+      body: ThreeUiBackdrop(
+        intensity: ThreeUiBackdropIntensity.subtle,
+        child: ListView(padding: const EdgeInsets.fromLTRB(18, 4, 18, 28), children: [
         HeroPanel(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             if ('${trip['cover_url'] ?? ''}'.isNotEmpty) ...[
@@ -1147,18 +1156,19 @@ class _PublicPreview extends ConsumerWidget {
           text: 'The host approves every request. Only members can see the trip\'s photos.',
           icon: Icons.shield_outlined,
         ),
-      ]),
+      ])),
       bottomNavigationBar: SafeArea(
         child: Padding(
           padding: const EdgeInsets.fromLTRB(18, 8, 18, 12),
           child: status == 'pending'
-              ? const FilledButton(onPressed: null, child: Text('Request sent · waiting for host'))
+              ? const ThreeGlassButton(expand: true, onPressed: null, label: 'Request sent · waiting for host')
               : status == 'declined'
-                  ? const FilledButton(onPressed: null, child: Text('The host declined your request'))
-                  : FilledButton.icon(
+                  ? const ThreeGlassButton(expand: true, onPressed: null, label: 'The host declined your request')
+                  : ThreeGradientPillButton(
+                      expand: true,
                       onPressed: seats > 0 ? () => _request(context, ref) : null,
-                      icon: const Icon(Icons.waving_hand_outlined, size: 18),
-                      label: Text(seats > 0 ? 'Request to join' : 'Trip is full'),
+                      icon: Icons.waving_hand_outlined,
+                      label: seats > 0 ? 'Request to join' : 'Trip is full',
                     ),
         ),
       ),

@@ -125,8 +125,10 @@ class _PlannerScreenState extends ConsumerState<PlannerScreen> {
     if (_plan != null) return _planView();
     final palette = context.safar;
     return Scaffold(
+      backgroundColor: Colors.transparent,
       body: SafeArea(
-        child: ListView(padding: const EdgeInsets.fromLTRB(18, 14, 18, 24), children: [
+        bottom: false,
+        child: ListView(padding: const EdgeInsets.fromLTRB(18, 14, 18, 112), children: [
           Eyebrow('AI trip planner', color: palette.ember),
           const SizedBox(height: 8),
           Text('Where do you want to go?', style: context.texts.displaySmall),
@@ -219,15 +221,15 @@ class _PlannerScreenState extends ConsumerState<PlannerScreen> {
             text: 'Plans are AI-suggested. Every place has a Maps link, so check prices and timings before booking.',
             icon: Icons.info_outline,
           ),
+          const SizedBox(height: 18),
+          ThreeIgnitionButton(
+            expand: true,
+            height: 58,
+            onPressed: _generate,
+            icon: Icons.auto_awesome,
+            label: 'Generate my trip',
+          ),
         ]),
-      ),
-      bottomNavigationBar: Padding(
-        padding: const EdgeInsets.fromLTRB(18, 8, 18, 12),
-        child: FilledButton.icon(
-          onPressed: _generate,
-          icon: const Icon(Icons.auto_awesome, size: 18),
-          label: const Text('Generate my trip'),
-        ),
       ),
     );
   }
@@ -235,38 +237,51 @@ class _PlannerScreenState extends ConsumerState<PlannerScreen> {
   Widget _loadingView() {
     final palette = context.safar;
     return Scaffold(
-      body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 24),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            const Spacer(flex: 3),
-            Container(width: 46, height: 2, color: palette.ember),
-            const SizedBox(height: 24),
-            Text('Planning\nyour trip', style: context.texts.displayLarge),
-            const SizedBox(height: 14),
-            AnimatedSwitcher(
-              duration: const Duration(milliseconds: 400),
-              child: Text(_loadingMessages[_messageIndex],
-                  key: ValueKey(_messageIndex), style: context.texts.bodyLarge?.copyWith(color: palette.muted)),
-            ),
-            const Spacer(flex: 4),
-            SizedBox(
-              width: 140,
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(99),
-                child: const LinearProgressIndicator(minHeight: 3),
+      backgroundColor: Colors.transparent,
+      body: ThreeUiBackdrop(
+        intensity: ThreeUiBackdropIntensity.rich,
+        child: SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(32, 24, 32, 112),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const Spacer(flex: 3),
+              Container(
+                width: 52,
+                height: 3,
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(colors: [palette.gradientStart, palette.gradientEnd]),
+                  borderRadius: BorderRadius.circular(99),
+                ),
               ),
-            ),
-            const SizedBox(height: 12),
-            const Eyebrow('Usually 15–40 seconds'),
-          ]),
+              const SizedBox(height: 24),
+              Text('Planning\nyour trip', style: context.texts.displayLarge),
+              const SizedBox(height: 14),
+              AnimatedSwitcher(
+                duration: const Duration(milliseconds: 400),
+                child: Text(_loadingMessages[_messageIndex],
+                    key: ValueKey(_messageIndex), style: context.texts.bodyLarge?.copyWith(color: palette.muted)),
+              ),
+              const Spacer(flex: 4),
+              SizedBox(
+                width: 160,
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(99),
+                  child: const LinearProgressIndicator(minHeight: 4),
+                ),
+              ),
+              const SizedBox(height: 12),
+              const Eyebrow('Usually 15–40 seconds'),
+            ]),
+          ),
         ),
       ),
     );
   }
 
   Widget _planView() => Scaffold(
+        backgroundColor: Colors.transparent,
         appBar: AppBar(
+          backgroundColor: Colors.transparent,
           title: const Text('Your trip plan'),
           leading: IconButton(icon: const Icon(Icons.arrow_back), onPressed: () => setState(() => _plan = null)),
           actions: [
@@ -276,27 +291,31 @@ class _PlannerScreenState extends ConsumerState<PlannerScreen> {
             const SizedBox(width: 4),
           ],
         ),
-        body: PlanView(plan: _plan!, bottomPadding: 24),
-        bottomNavigationBar: Padding(
-          padding: const EdgeInsets.fromLTRB(18, 8, 18, 12),
-          child: Row(children: [
-            Expanded(
-              child: OutlinedButton.icon(
-                onPressed: () => setState(() => _plan = null),
-                icon: const Icon(Icons.edit_outlined, size: 18),
-                label: const Text('Edit request'),
+        body: Column(children: [
+          Expanded(child: PlanView(plan: _plan!, bottomPadding: 24)),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(18, 8, 18, 98),
+            child: Row(children: [
+              Expanded(
+                child: ThreeGlassButton(
+                  expand: true,
+                  onPressed: () => setState(() => _plan = null),
+                  icon: Icons.edit_outlined,
+                  label: 'Edit request',
+                ),
               ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: FilledButton.icon(
-                onPressed: _save,
-                icon: const Icon(Icons.bookmark_add_outlined, size: 18),
-                label: const Text('Save trip'),
+              const SizedBox(width: 10),
+              Expanded(
+                child: ThreeGradientPillButton(
+                  expand: true,
+                  onPressed: _save,
+                  icon: Icons.bookmark_add_outlined,
+                  label: 'Save trip',
+                ),
               ),
-            ),
-          ]),
-        ),
+            ]),
+          ),
+        ]),
       );
 }
 

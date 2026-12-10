@@ -7,6 +7,7 @@ import 'package:intl/intl.dart';
 
 import '../../core/api.dart';
 import '../../core/data.dart';
+import '../../core/device.dart';
 import '../../core/widgets.dart';
 
 class AlbumTab extends ConsumerStatefulWidget {
@@ -146,7 +147,10 @@ class _AlbumTabState extends ConsumerState<AlbumTab> {
                             Text('${a['title']}', maxLines: 2, overflow: TextOverflow.ellipsis, style: context.texts.titleLarge),
                             const SizedBox(height: 4),
                             Text(
-                              '${a['chapter_count']} chapters · ${DateFormat('d MMM, HH:mm').format(DateTime.parse('${a['created_at']}'))}',
+                              [
+                                '${a['chapter_count']} chapters',
+                                if (serverTime(a['created_at']) case final created?) DateFormat('d MMM, HH:mm').format(created),
+                              ].join(' · '),
                               style: context.texts.bodySmall,
                             ),
                           ]),

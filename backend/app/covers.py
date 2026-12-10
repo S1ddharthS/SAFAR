@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import logging
 import re
+import threading
+import time
 
 import httpx
 
@@ -18,12 +20,49 @@ log = logging.getLogger("safar.covers")
 
 _WIKI = "https://en.wikipedia.org/w/api.php"
 _COMMONS = "https://commons.wikimedia.org/w/api.php"
+MIN_GAP_S = 1.0  # Wikimedia asks API clients to send requests one at a time, without bursts
 # Lead images that are not scenery.
 _SKIP = re.compile(r"(map|flag|logo|locator|emblem|seal|coat_of_arms|airport|\.svg|\.gif|signature|portrait)", re.I)
 
 
+class LookupUnavailable(Exception):
+    """The photo source could not be reached; try again later rather than caching a miss."""
+
+
+_lock = threading.Lock()
+_last_call = 0.0
+
+
 def _headers() -> dict:
     return {"User-Agent": settings.nominatim_user_agent}
+
+
+def _polite_get(url: str, params: dict) -> dict:
+    """One Wikimedia request at a time, MIN_GAP_S apart, honouring Retry-After."""
+    global _last_call
+    with _lock:
+        for attempt in range(3):
+            wait = MIN_GAP_S - (time.monotonic() - _last_call)
+            if wait > 0:
+                time.sleep(wait)
+            try:
+                resp = httpx.get(url, params=params, headers=_headers(), timeout=10.0)
+            except httpx.HTTPError as exc:
+                _last_call = time.monotonic()
+                if attempt == 2:
+                    raise LookupUnavailable(str(exc)) from exc
+                continue
+            _last_call = time.monotonic()
+            if resp.status_code == 429 or resp.status_code >= 500:
+                if attempt == 2:
+                    raise LookupUnavailable(f"HTTP {resp.status_code}")
+                time.sleep(min(float(resp.headers.get("retry-after") or 5), 30))
+                continue
+            try:
+                return resp.json()
+            except ValueError as exc:
+                raise LookupUnavailable("bad response") from exc
+    return {}
 
 
 def search_terms(destination: str, region: str = "", plan: dict | None = None) -> list[str]:
@@ -55,13 +94,11 @@ def _commons_credit(file_url: str) -> str:
     if re.match(r"^\d+px-", name):  # thumbnail url: 1280px-Name.jpg
         name = name.split("px-", 1)[1]
     try:
-        data = httpx.get(
+        data = _polite_get(
             _COMMONS,
-            params={"action": "query", "titles": f"File:{httpx.URL('x/' + name).path[2:]}", "prop": "imageinfo",
-                    "iiprop": "extmetadata", "format": "json"},
-            headers=_headers(),
-            timeout=10.0,
-        ).json()
+            {"action": "query", "titles": f"File:{httpx.URL('x/' + name).path[2:]}", "prop": "imageinfo",
+             "iiprop": "extmetadata", "iiextmetadatafilter": "Artist|LicenseShortName", "format": "json"},
+        )
         page = next(iter(data["query"]["pages"].values()))
         meta = page["imageinfo"][0]["extmetadata"]
         artist = _clean(meta.get("Artist", {}).get("value", ""))[:80]
@@ -74,17 +111,11 @@ def _commons_credit(file_url: str) -> str:
 def _wikipedia(terms: list[str]) -> dict | None:
     wanted = {w for t in terms[:2] for w in re.findall(r"[a-z]{3,}", t.lower())} - {"tourism"}
     for term in terms:
-        try:
-            data = httpx.get(
-                _WIKI,
-                params={"action": "query", "generator": "search", "gsrsearch": term, "gsrlimit": 5,
-                        "prop": "pageimages", "piprop": "thumbnail|original", "pithumbsize": 1280, "format": "json"},
-                headers=_headers(),
-                timeout=10.0,
-            ).json()
-        except (httpx.HTTPError, ValueError) as exc:
-            log.info("Wikipedia unavailable: %s", exc)
-            return None
+        data = _polite_get(
+            _WIKI,
+            {"action": "query", "generator": "search", "gsrsearch": term, "gsrlimit": 5,
+             "prop": "pageimages", "piprop": "thumbnail|original", "pithumbsize": 1280, "format": "json"},
+        )
         pages = sorted(data.get("query", {}).get("pages", {}).values(), key=lambda p: p.get("index", 99))
         best, best_score = None, -1.0
         for page in pages:

@@ -266,3 +266,26 @@ def test_enrich_plan_days_and_places():
     assert d2["image"].endswith("Chinese Fishing Nets.jpg")  # same town again: uses its own place photo
     assert not any("transport" in c or "cab" in c for c in calls)
     assert not enrich_plan(plan, place, day)  # already checked: no new lookups
+
+
+def test_cover_429_does_not_mark_none(client, make_user, monkeypatch):
+    from app import covers, pipelines
+    from app.config import settings
+
+    a = make_user("Ann")
+    trip = _trip(client, a, title="Hills", destination="Munnar")
+
+    def rate_limited(*args, **kwargs):
+        raise covers.LookupUnavailable("HTTP 429")
+
+    monkeypatch.setattr(settings, "enable_covers", True)
+    monkeypatch.setattr(covers, "_polite_get", rate_limited)
+    pipelines.fetch_cover(trip["id"])
+
+    # Still retryable (cover_source was not persisted as "none").
+    monkeypatch.setattr(covers, "find_cover", lambda *args, **kwargs: {
+        "url": "https://images.example/munnar.jpg", "credit": "Wiki", "source": "wikipedia", "title": "Munnar",
+    })
+    pipelines.fetch_cover(trip["id"])
+    t = client.get(f"/trips/{trip['id']}", headers=a["headers"]).json()
+    assert t["cover_url"] == "https://images.example/munnar.jpg"

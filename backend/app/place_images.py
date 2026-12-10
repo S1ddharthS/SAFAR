@@ -10,14 +10,10 @@ from __future__ import annotations
 
 import logging
 import re
-import threading
-import time
 from typing import Callable
 
-import httpx
-
 from app import covers, geo
-from app.covers import _COMMONS, _SKIP, _WIKI, _clean, _headers
+from app.covers import LookupUnavailable, MIN_GAP_S, _SKIP, _WIKI, _polite_get
 
 log = logging.getLogger("safar.place_images")
 
@@ -34,7 +30,6 @@ _GENERIC = {
 MAX_KM = 25.0
 # Restaurants, hotels and transfers almost never have a Wikipedia photo: keep their icon.
 SKIP_TYPES = {"transport", "food", "stay"}
-MIN_GAP_S = 1.0  # Wikimedia asks API clients to send requests one at a time, without bursts
 
 Lookup = Callable[[str, dict], dict | None]
 
@@ -78,42 +73,6 @@ def pick_page(pages: list[dict], name: str, lat: float | None, lon: float | None
     return None
 
 
-class LookupUnavailable(Exception):
-    """The photo source could not be reached; try again later rather than caching a miss."""
-
-
-_lock = threading.Lock()
-_last_call = 0.0
-
-
-def _polite_get(url: str, params: dict) -> dict:
-    """One Wikimedia request at a time, MIN_GAP_S apart, honouring Retry-After."""
-    global _last_call
-    with _lock:
-        for attempt in range(3):
-            wait = MIN_GAP_S - (time.monotonic() - _last_call)
-            if wait > 0:
-                time.sleep(wait)
-            try:
-                resp = httpx.get(url, params=params, headers=_headers(), timeout=10.0)
-            except httpx.HTTPError as exc:
-                _last_call = time.monotonic()
-                if attempt == 2:
-                    raise LookupUnavailable(str(exc)) from exc
-                continue
-            _last_call = time.monotonic()
-            if resp.status_code == 429 or resp.status_code >= 500:
-                if attempt == 2:
-                    raise LookupUnavailable(f"HTTP {resp.status_code}")
-                time.sleep(min(float(resp.headers.get("retry-after") or 5), 30))
-                continue
-            try:
-                return resp.json()
-            except ValueError as exc:
-                raise LookupUnavailable("bad response") from exc
-    return {}
-
-
 def _search(term: str) -> dict:
     return _polite_get(_WIKI, {
         "action": "query", "format": "json", "generator": "search", "gsrsearch": term, "gsrlimit": 5,
@@ -123,22 +82,7 @@ def _search(term: str) -> dict:
 
 def _credit(file_url: str) -> str:
     """Author credit from Commons, through the same polite queue."""
-    name = file_url.split("/")[-1].split("?")[0]
-    if re.match(r"^\d+px-", name):  # thumbnail url: 800px-Name.jpg
-        name = name.split("px-", 1)[1]
-    try:
-        data = _polite_get(_COMMONS, {
-            "action": "query", "format": "json", "titles": f"File:{httpx.URL('x/' + name).path[2:]}",
-            "prop": "imageinfo", "iiprop": "extmetadata", "iiextmetadatafilter": "Artist|LicenseShortName",
-        })
-    except LookupUnavailable:
-        return "Wikimedia Commons"
-    for page in data.get("query", {}).get("pages", {}).values():
-        meta = ((page.get("imageinfo") or [{}])[0]).get("extmetadata", {})
-        artist = _clean(meta.get("Artist", {}).get("value", ""))[:80]
-        licence = _clean(meta.get("LicenseShortName", {}).get("value", ""))
-        return " · ".join(x for x in (artist, licence, "Wikimedia Commons") if x)
-    return "Wikimedia Commons"
+    return covers._commons_credit(file_url)
 
 
 def wiki_place(name: str, area: str, lat: float | None, lon: float | None) -> dict | None:
