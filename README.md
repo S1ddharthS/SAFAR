@@ -1,6 +1,6 @@
-# SAFAR & SAFAR Yaadein
+# SAFAR
 
-**AI trip planner, travel buddies, and privacy-first personal trip photo books.**
+**AI trip planner, travel buddies, live trip tools, and personal photo albums.**
 
 A Flutter app (`app/`) backed by a FastAPI + SQLAlchemy + Alembic service (`backend/`).
 
@@ -10,7 +10,7 @@ A Flutter app (`app/`) backed by a FastAPI + SQLAlchemy + Alembic service (`back
 | --- | --- | --- |
 | **AI Trip Planner** | Generates day-by-day itineraries, stays, food, budgets, and maps from natural-language prompts. | Gemini (`gemini-2.5-flash`) with Ollama fallback + OSM / Nominatim map checks |
 | **Travel Together** | Open trips on Explore, host-approved join requests, invite codes, companion matching, live check-ins, expenses & group chat. | Membership-enforced endpoints + notification deduplication |
-| **SAFAR Yaadein (Personal Albums)** | Uploads start `pending` and stay visible only to the uploader until recipients, category, and PDF export permission are explicitly confirmed. Each member receives their own filtered Story, Gallery, opaque link `/a/{opaque_id}`, and server-rendered PDF export. | `policy.py` auth checks, stripped display/thumb images (zero EXIF/GPS), authenticated `/photos/{id}/media/{variant}` streaming, durable DB `album_jobs` worker, ThreeUI book presets (`pine_paper`, `ocean_sand`, `ink_amber`), `fpdf2` PDFs, optional encrypted SFace/YuNet face matching |
+| **Personal Albums (Yaadein)** | Within a trip, uploads start `pending` and stay visible only to the uploader until recipients, category, and PDF export permission are confirmed. Each member receives their own filtered Story, Gallery, opaque link `/a/{opaque_id}`, and server-rendered PDF export. | `policy.py` auth checks, stripped display/thumb images (zero EXIF/GPS), authenticated `/photos/{id}/media/{variant}` streaming, durable DB `album_jobs` worker, ThreeUI book presets (`pine_paper`, `ocean_sand`, `ink_amber`), `fpdf2` PDFs, optional encrypted SFace/YuNet face matching |
 
 ## Project layout
 
