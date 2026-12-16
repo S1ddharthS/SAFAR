@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import html
+import re
 from typing import Literal
 
 from fastapi import (
@@ -473,8 +475,18 @@ def resolve_album_link(
 @router.get("/a/{opaque_id}", response_class=HTMLResponse, include_in_schema=False)
 def neutral_link_landing(opaque_id: str):
     """Neutral pre-login landing page with zero trip/photo metadata for messaging link previews."""
+    body = _NEUTRAL_LANDING_HTML
+    if settings.web_app_url and re.fullmatch(r"[A-Za-z0-9_-]{8,128}", opaque_id):
+        target = html.escape(f"{settings.web_app_url}/#/a/{opaque_id}", quote=True)
+        cta = (
+            f'<p style="margin-top:16px"><a href="{target}" '
+            'style="display:inline-block;padding:10px 16px;border-radius:10px;'
+            'background:#171612;color:#fff;text-decoration:none;font-weight:600">'
+            "Continue in SAFAR Web</a></p>"
+        )
+        body = body.replace("</main>", f"    {cta}\n  </main>")
     return HTMLResponse(
-        content=_NEUTRAL_LANDING_HTML,
+        content=body,
         status_code=200,
         headers={
             "Cache-Control": "private, no-store",
@@ -482,6 +494,34 @@ def neutral_link_landing(opaque_id: str):
             "X-Content-Type-Options": "nosniff",
         },
     )
+
+
+@router.get("/.well-known/assetlinks.json", include_in_schema=False)
+def android_asset_links():
+    """Android App Links manifest for /a/{opaque_id}."""
+    if not settings.android_sha256_cert_fingerprints:
+        return []
+    return [
+        {
+            "relation": ["delegate_permission/common.handle_all_urls"],
+            "target": {
+                "namespace": "android_app",
+                "package_name": settings.android_app_package,
+                "sha256_cert_fingerprints": settings.android_sha256_cert_fingerprints,
+            },
+        }
+    ]
+
+
+@router.get("/.well-known/apple-app-site-association", include_in_schema=False)
+def apple_app_site_association():
+    """iOS Universal Links manifest for /a/* personal links."""
+    details = (
+        [{"appID": settings.apple_team_app_id, "paths": ["/a/*"]}]
+        if settings.apple_team_app_id
+        else []
+    )
+    return {"applinks": {"apps": [], "details": details}}
 
 
 def _validate_export_access(db: Session, user: User, export_id: str) -> tuple[AlbumExport, Trip]:

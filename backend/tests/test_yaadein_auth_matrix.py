@@ -286,3 +286,27 @@ def test_optimistic_lock_wrong_tag_hide_delete_and_member_leave(client, make_use
     assert client.delete(f"/photos/{pid}", headers=a["headers"]).status_code == 404
     assert client.delete(f"/photos/{pid}", headers=d["headers"]).status_code == 204
     assert client.get(f"/photos/{pid}/media/thumb", headers=a["headers"]).status_code == 404
+
+
+def test_well_known_app_links_and_supabase_migration_script(client):
+    landing = client.get("/a/some_opaque_locator")
+    assert landing.status_code == 200
+    assert "noindex" in landing.headers.get("x-robots-tag", "")
+    assert "SAFAR Yaadein" in landing.text
+
+    assetlinks = client.get("/.well-known/assetlinks.json")
+    assert assetlinks.status_code == 200
+    assert isinstance(assetlinks.json(), list)
+
+    aasa = client.get("/.well-known/apple-app-site-association")
+    assert aasa.status_code == 200
+    assert "applinks" in aasa.json()
+
+    from pathlib import Path
+
+    script = (Path(__file__).resolve().parent.parent / "scripts" / "migrate_to_supabase.py").read_text(
+        encoding="utf-8"
+    )
+    assert "run_migrations()" in script
+    assert "Base.metadata.create_all" not in script
+    assert "display_path" in script

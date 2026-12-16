@@ -9,6 +9,7 @@ import '../../core/session.dart';
 import '../../core/widgets.dart';
 import '../notifications/notifications_screen.dart' show CountBadge;
 import '../planner/plan_view.dart';
+import 'face_match_sheet.dart';
 import 'invite_widgets.dart';
 import '../planner/trip_type.dart';
 
@@ -47,10 +48,34 @@ class _Workspace extends ConsumerStatefulWidget {
 
 class _WorkspaceState extends ConsumerState<_Workspace> {
   _Section _section = _Section.overview;
+  bool _checkedJoinNotice = false;
 
   Json get trip => widget.trip;
   String get id => trip['id'] as String;
   bool get isOwner => trip['my_role'] == 'owner';
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _maybeShowJoinPrivacy());
+  }
+
+  Future<void> _maybeShowJoinPrivacy() async {
+    if (!mounted || _checkedJoinNotice || isOwner || trip['my_role'] == null) return;
+    _checkedJoinNotice = true;
+    try {
+      final userId = ref.read(sessionProvider).userId;
+      if (userId.isEmpty) return;
+      final prefs = ref.read(prefsProvider);
+      if (prefs.getBool(joinPrivacySeenKey(userId, id)) == true) return;
+      await showJoinAlbumPrivacySheet(
+        context,
+        ref,
+        tripId: id,
+        tripTitle: '${trip['title'] ?? 'this trip'}',
+      );
+    } catch (_) {}
+  }
 
   Future<void> _refresh() async {
     ref.invalidate(tripProvider(id));

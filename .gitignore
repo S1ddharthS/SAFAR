@@ -5,6 +5,12 @@ __pycache__/
 .pytest_cache/
 .claude
 
+# Environment files (never commit secrets)
+.env
+.env.*
+!.env.example
+!backend/.env.example
+
 # Backend runtime data
 backend/.env
 backend/*.db

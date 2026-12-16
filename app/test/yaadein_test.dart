@@ -13,7 +13,9 @@ import 'package:safar/core/session.dart';
 import 'package:safar/core/theme.dart';
 import 'package:safar/core/widgets.dart';
 import 'package:safar/features/album/personal_album_screen.dart';
+import 'package:safar/features/trip/face_match_sheet.dart';
 import 'package:safar/features/trip/photo_review_screen.dart';
+import 'package:safar/features/trip/trip_screen.dart';
 
 class _TestSessionNotifier extends SessionNotifier {
   _TestSessionNotifier(this._initial);
@@ -496,5 +498,69 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
     expect(router.routeInformationProvider.value.uri.path, isNot('/a/opaque-xyz'));
+  });
+
+  test('preloadSecureToken migrates legacy plaintext SharedPreferences token into TokenStore', () async {
+    SharedPreferences.setMockInitialValues({'token': 'legacy-jwt-secret'});
+    final prefs = await SharedPreferences.getInstance();
+    final store = InMemoryTokenStore();
+
+    final loaded = await preloadSecureToken(prefs, store);
+    expect(loaded, 'legacy-jwt-secret');
+    expect(await store.read(), 'legacy-jwt-secret');
+    expect(prefs.containsKey('token'), isFalse);
+  });
+
+  testWidgets('Explore-approved non-owner member sees Yaadein privacy sheet once on first TripScreen open', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+
+    final tripPayload = {
+      'id': 'trip-joined',
+      'title': 'Coorg Mist',
+      'destination': 'Coorg',
+      'status': 'planned',
+      'my_role': 'member',
+      'trip_type': 'open',
+      'is_public': true,
+      'currency': 'INR',
+      'photo_count': 0,
+      'pending_review_count': 0,
+      'flagged_review_count': 0,
+      'host': {'id': 'owner-1', 'name': 'Aarav'},
+      'members': [
+        {'id': 'owner-1', 'name': 'Aarav', 'role': 'owner'},
+        {'id': 'user-B', 'name': 'Bhavna', 'role': 'member'},
+      ],
+    };
+
+    await tester.pumpWidget(
+      _wrapWithTheme(
+        key: const ValueKey('first_join_open'),
+        overrides: [
+          prefsProvider.overrideWithValue(prefs),
+          tokenStoreProvider.overrideWithValue(InMemoryTokenStore('tok-B')),
+          sessionProvider.overrideWith(() => _TestSessionNotifier(
+                const SessionState(serverUrl: 'http://localhost:8000', token: 'tok-B', user: {'id': 'user-B', 'name': 'Bhavna'}),
+              )),
+          tripProvider('trip-joined').overrideWith((ref) async => tripPayload),
+          myAlbumProvider('trip-joined').overrideWith((ref) async => {'state': 'not_started', 'manifest': null}),
+          myGalleryProvider((tripId: 'trip-joined', filter: 'all')).overrideWith((ref) async => {'items': []}),
+          matchesProvider('trip-joined').overrideWith((ref) async => const []),
+          proposalsProvider('trip-joined').overrideWith((ref) async => const []),
+          balancesProvider('trip-joined').overrideWith((ref) async => {'total': 0, 'my_share': 0, 'transfers': []}),
+          checklistProvider('trip-joined').overrideWith((ref) async => const []),
+          faceProfileProvider('trip-joined').overrideWith((ref) async => {'available': true, 'enrolled': false}),
+        ],
+        child: const TripScreen(tripId: 'trip-joined'),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+    await tester.pump(const Duration(milliseconds: 350));
+
+    expect(find.text('Welcome to Coorg Mist'), findsOneWidget);
+    expect(find.text('Private by default'), findsOneWidget);
+    expect(prefs.getBool(joinPrivacySeenKey('user-B', 'trip-joined')), isTrue);
   });
 }

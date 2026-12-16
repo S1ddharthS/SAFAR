@@ -645,8 +645,11 @@ def stop_worker() -> None:
 
 
 if __name__ == "__main__":
+    from app.db import run_migrations
+
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     log.info("Starting standalone SAFAR Yaadein worker")
+    run_migrations()
     try:
         _loop(poll_seconds=1.0)
     except KeyboardInterrupt:

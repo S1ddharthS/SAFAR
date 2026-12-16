@@ -1,0 +1,49 @@
+name: SAFAR CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install backend dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+      - name: Run Alembic migration smoke test
+        env:
+          DATABASE_URL: sqlite:///./ci_migrate_test.db
+        run: |
+          python -m alembic upgrade head
+          python -m alembic downgrade 0001_baseline
+          python -m alembic upgrade head
+          rm -f ci_migrate_test.db
+      - name: Run backend test suite
+        run: pytest -q
+
+  flutter:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - name: Install Flutter packages
+        run: flutter pub get
+      - name: Analyze Flutter app
+        run: flutter analyze
+      - name: Run Flutter tests
+        run: flutter test

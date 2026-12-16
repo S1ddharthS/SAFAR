@@ -5,7 +5,10 @@ import 'package:image_picker/image_picker.dart';
 
 import '../../core/api.dart';
 import '../../core/data.dart';
+import '../../core/session.dart';
 import '../../core/widgets.dart';
+
+String joinPrivacySeenKey(String userId, String tripId) => 'yaadein_join_seen_${userId}_$tripId';
 
 /// Shown right after joining a trip: explains personal album privacy and offers optional
 /// trip-only selfie matching, with a clear Skip option that preserves manual tagging.
@@ -15,6 +18,13 @@ Future<void> showJoinAlbumPrivacySheet(
   required String tripId,
   required String tripTitle,
 }) async {
+  if (!context.mounted) return;
+  try {
+    final userId = ref.read(sessionProvider).userId;
+    if (userId.isNotEmpty) {
+      await ref.read(prefsProvider).setBool(joinPrivacySeenKey(userId, tripId), true);
+    }
+  } catch (_) {}
   if (!context.mounted) return;
   await showSafarSheet<void>(
     context,

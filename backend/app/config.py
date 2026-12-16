@@ -77,6 +77,12 @@ class Settings:
     # Decides which plan day is "today" during a live trip.
     trip_tz: str = os.getenv("TRIP_TZ", "Asia/Kolkata")
 
+    # Optional external links / native App Links configuration.
+    web_app_url: str = os.getenv("WEB_APP_URL", "").strip().rstrip("/")
+    android_app_package: str = os.getenv("ANDROID_APP_PACKAGE", "app.safar.safar").strip()
+    android_sha256_cert_fingerprints: list[str] = _list("ANDROID_SHA256_CERT_FINGERPRINTS", [])
+    apple_team_app_id: str = os.getenv("APPLE_TEAM_APP_ID", "").strip()
+
     @property
     def is_production(self) -> bool:
         return self.environment == "production"

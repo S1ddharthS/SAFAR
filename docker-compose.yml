@@ -1,0 +1,35 @@
+services:
+  api:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    env_file:
+      - backend/.env
+    environment:
+      ENABLE_EMBEDDED_WORKER: "false"
+    ports:
+      - "8000:8000"
+    volumes:
+      - safar_uploads:/srv/backend/uploads
+      - safar_models:/srv/backend/models
+    restart: unless-stopped
+
+  worker:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    command: ["python", "-m", "app.worker"]
+    env_file:
+      - backend/.env
+    environment:
+      ENABLE_EMBEDDED_WORKER: "false"
+    volumes:
+      - safar_uploads:/srv/backend/uploads
+      - safar_models:/srv/backend/models
+    depends_on:
+      - api
+    restart: unless-stopped
+
+volumes:
+  safar_uploads:
+  safar_models:
