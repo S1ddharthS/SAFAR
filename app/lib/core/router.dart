@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../features/album/album_screen.dart';
+import '../features/album/personal_album_screen.dart';
 import '../features/auth/login_screen.dart';
 import '../features/auth/welcome_screen.dart';
 import '../features/explore/explore_screen.dart';
@@ -20,6 +21,7 @@ import '../features/trip/assistant_screen.dart';
 import '../features/trip/chat_screen.dart';
 import '../features/trip/checklist_screen.dart';
 import '../features/trip/expenses_screen.dart';
+import '../features/trip/photo_review_screen.dart';
 import '../features/trip/proposals_screen.dart';
 import '../features/trip/trip_screen.dart';
 import '../features/trip/trip_sections.dart';
@@ -33,9 +35,23 @@ final _rootKey = GlobalKey<NavigatorState>(debugLabel: 'root');
 
 const _publicPaths = {'/welcome', '/login', '/register'};
 
+bool _isSafeInternalRoute(String path) {
+  if (!path.startsWith('/') || path.startsWith('//')) return false;
+  final uri = Uri.tryParse(path);
+  if (uri == null) return false;
+  return !_publicPaths.contains(uri.path);
+}
+
 final routerProvider = Provider<GoRouter>((ref) {
   final refresh = _AuthRefresh();
+  String? pendingRoute;
+  var justLoggedOut = false;
+
   ref.listen(sessionProvider, (prev, next) {
+    if (prev?.signedIn == true && !next.signedIn) {
+      pendingRoute = null;
+      justLoggedOut = true;
+    }
     if (prev?.signedIn != next.signedIn) refresh.ping();
   });
   ref.listen(onboardingSeenProvider, (_, __) => refresh.ping());
@@ -53,11 +69,32 @@ final routerProvider = Provider<GoRouter>((ref) {
       final seen = ref.read(onboardingSeenProvider);
       final loc = state.matchedLocation;
       final public = _publicPaths.contains(loc);
+      final nextParam = state.uri.queryParameters['next'];
       if (!signedIn) {
+        if (justLoggedOut) {
+          justLoggedOut = false;
+          pendingRoute = null;
+        } else if (public) {
+          if (nextParam != null && _isSafeInternalRoute(nextParam)) {
+            pendingRoute = nextParam;
+          }
+        } else {
+          final target = state.uri.toString();
+          if (target.isNotEmpty && target != '/' && target != '/home' && _isSafeInternalRoute(target)) {
+            pendingRoute = target;
+          }
+        }
         if (public) return null;
-        return seen ? '/login' : '/welcome';
+        final suffix = pendingRoute != null ? '?next=${Uri.encodeQueryComponent(pendingRoute!)}' : '';
+        return '${seen ? '/login' : '/welcome'}$suffix';
       }
-      if (public) return '/home';
+      if (public) {
+        final dest = (nextParam != null && _isSafeInternalRoute(nextParam))
+            ? nextParam
+            : (pendingRoute != null && _isSafeInternalRoute(pendingRoute!) ? pendingRoute! : '/home');
+        pendingRoute = null;
+        return dest;
+      }
       return null;
     },
     routes: [
@@ -84,7 +121,13 @@ final routerProvider = Provider<GoRouter>((ref) {
       full('/trip/:id/plan', (s) => TripPlanScreen(tripId: s.pathParameters['id']!)),
       full('/trip/:id/people', (s) => TripPeopleScreen(tripId: s.pathParameters['id']!)),
       full('/trip/:id/photos', (s) => TripPhotosScreen(tripId: s.pathParameters['id']!)),
-      full('/trip/:id/albums', (s) => TripAlbumsScreen(tripId: s.pathParameters['id']!)),
+      full('/trip/:id/review', (s) => PhotoReviewScreen(
+            tripId: s.pathParameters['id']!,
+            initialStatus: s.uri.queryParameters['status'] ?? 'pending',
+          )),
+      full('/trip/:id/album', (s) => PersonalAlbumScreen(tripId: s.pathParameters['id']!)),
+      full('/trip/:id/albums', (s) => PersonalAlbumScreen(tripId: s.pathParameters['id']!)),
+      full('/a/:opaqueId', (s) => AlbumLinkScreen(opaqueId: s.pathParameters['opaqueId']!)),
       full('/trip/:id/expenses', (s) => ExpensesScreen(tripId: s.pathParameters['id']!)),
       full('/trip/:id/checklist', (s) => ChecklistScreen(tripId: s.pathParameters['id']!)),
       full('/trip/:id/chat', (s) => ChatScreen(tripId: s.pathParameters['id']!)),

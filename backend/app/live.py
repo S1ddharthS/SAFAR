@@ -6,9 +6,9 @@ from datetime import date, timedelta
 
 from sqlalchemy.orm import Session
 
-from app import trip_state
+from app import policy, trip_state
 from app.models import ChecklistItem, Photo, StopVisit, Trip, utcnow
-from app.serializers import iso, upload_url
+from app.serializers import iso, media_url
 
 # How far along a place is. The group shows the furthest any member has got.
 RANK = {"": 0, "on_way": 1, "reached": 2, "skipped": 3, "left": 4}
@@ -67,8 +67,8 @@ def live_payload(db: Session, trip: Trip, user_id: str, day: int | None = None) 
         by_index.setdefault(v.item_index, []).append(v)
 
     photos = (
-        db.query(Photo)
-        .filter(Photo.trip_id == trip.id, Photo.stop_day == day)
+        policy.permitted_photos_query(db, user_id, trip.id, "view")
+        .filter(Photo.stop_day == day)
         .order_by(Photo.aesthetic.desc(), Photo.taken_at)
         .all()
     )
@@ -107,7 +107,7 @@ def live_payload(db: Session, trip: Trip, user_id: str, day: int | None = None) 
             "my_rating": mine.rating if mine else None,
             "my_note": mine.note if mine else "",
             "photo_count": len(stop_photos),
-            "photos": [upload_url(p.thumb_path) for p in stop_photos[:3]],
+            "photos": [media_url(p.id, "thumb") for p in stop_photos[:3]],
             "checklist": [
                 {"id": c.id, "text": c.text, "done": c.done}
                 for c in checklist if c.stop_name.strip().lower() == name.strip().lower()

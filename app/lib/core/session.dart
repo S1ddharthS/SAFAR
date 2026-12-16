@@ -1,7 +1,9 @@
 import 'dart:convert';
 
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/painting.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -70,9 +72,24 @@ class SessionNotifier extends Notifier<SessionState> {
     await _save(data as Map<String, dynamic>);
   }
 
+  Future<void> _clearImageCaches() async {
+    try {
+      PaintingBinding.instance.imageCache.clear();
+      PaintingBinding.instance.imageCache.clearLiveImages();
+    } catch (_) {}
+    try {
+      await CachedNetworkImageProvider.defaultCacheManager.emptyCache().timeout(const Duration(milliseconds: 500));
+    } catch (_) {}
+  }
+
   Future<void> _save(Map<String, dynamic> data) async {
+    final prevUserId = state.userId;
     final token = data['token'] as String;
     final user = Map<String, dynamic>.from(data['user'] as Map);
+    final nextUserId = (user['id'] ?? '') as String;
+    if (prevUserId.isNotEmpty && prevUserId != nextUserId) {
+      await _clearImageCaches();
+    }
     await _prefs.setString(_kToken, token);
     await _prefs.setString(_kUser, jsonEncode(user));
     state = state.copyWith(token: token, user: user);
@@ -94,6 +111,7 @@ class SessionNotifier extends Notifier<SessionState> {
   }
 
   Future<void> logout() async {
+    await _clearImageCaches();
     await _prefs.remove(_kToken);
     await _prefs.remove(_kUser);
     state = state.copyWith(clear: true);

@@ -7,7 +7,20 @@ from sqlalchemy.orm import Session
 from app import ai, pipelines
 from app.auth import current_user, get_trip, membership, require_member, require_owner
 from app.db import get_db
-from app.models import Invite, Photo, Trip, TripMember, User, utcnow
+from app.models import (
+    AlbumEdition,
+    AlbumExport,
+    AlbumJob,
+    AlbumLink,
+    Invite,
+    Photo,
+    PhotoGrant,
+    Trip,
+    TripFaceProfile,
+    TripMember,
+    User,
+    utcnow,
+)
 from app.schemas import PlanRequest, ReplanIn, TripIn, TripPatch
 from app.notify import notify_trip, system_message
 from app.serializers import trip_detail, trip_summary
@@ -161,7 +174,17 @@ def update_trip(
 @router.delete("/trips/{trip_id}", status_code=204)
 def delete_trip(trip_id: str, user: User = Depends(current_user), db: Session = Depends(get_db)):
     trip = require_owner(db, trip_id, user)
-    files = [p for ph in db.query(Photo).filter(Photo.trip_id == trip_id) for p in (ph.file_path, ph.thumb_path)]
+    files = [
+        p
+        for ph in db.query(Photo).filter(Photo.trip_id == trip_id)
+        for p in (ph.file_path, ph.display_path, ph.thumb_path)
+        if p
+    ]
+    files.extend(
+        exp.file_path
+        for exp in db.query(AlbumExport).filter(AlbumExport.trip_id == trip_id)
+        if exp.file_path
+    )
     db.delete(trip)
     db.commit()
     storage.delete(files)
@@ -234,9 +257,57 @@ def remove_member(trip_id: str, user_id: str, user: User = Depends(current_user)
     if member is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Not a member")
     name = member.user.name
+    now = utcnow()
+    # Revoke active grants, personal album links, editions, exports, pending jobs, and face profile.
+    db.query(PhotoGrant).filter(
+        PhotoGrant.trip_id == trip_id,
+        PhotoGrant.member_id == user_id,
+        PhotoGrant.revoked_at.is_(None),
+    ).update({PhotoGrant.revoked_at: now}, synchronize_session=False)
+    db.query(AlbumLink).filter(
+        AlbumLink.trip_id == trip_id,
+        AlbumLink.recipient_id == user_id,
+        AlbumLink.revoked_at.is_(None),
+    ).update({AlbumLink.revoked_at: now}, synchronize_session=False)
+    db.query(AlbumEdition).filter(
+        AlbumEdition.trip_id == trip_id,
+        AlbumEdition.member_id == user_id,
+    ).update(
+        {
+            AlbumEdition.state: "revoked",
+            AlbumEdition.manifest_json: None,
+            AlbumEdition.updated_at: now,
+        },
+        synchronize_session=False,
+    )
+    export_files = [
+        exp.file_path
+        for exp in db.query(AlbumExport).filter(
+            AlbumExport.trip_id == trip_id,
+            AlbumExport.member_id == user_id,
+        ).all()
+        if exp.file_path
+    ]
+    db.query(AlbumExport).filter(
+        AlbumExport.trip_id == trip_id,
+        AlbumExport.member_id == user_id,
+    ).update({AlbumExport.status: "revoked", AlbumExport.updated_at: now}, synchronize_session=False)
+    db.query(AlbumJob).filter(
+        AlbumJob.trip_id == trip_id,
+        AlbumJob.member_id == user_id,
+        AlbumJob.status.in_(["queued", "working"]),
+    ).update({AlbumJob.status: "cancelled", AlbumJob.updated_at: now}, synchronize_session=False)
+    db.query(TripFaceProfile).filter(
+        TripFaceProfile.trip_id == trip_id,
+        TripFaceProfile.member_id == user_id,
+    ).delete(synchronize_session=False)
+
+    trip.album_revision = (trip.album_revision or 1) + 1
     db.delete(member)
     system_message(db, trip_id, f"{name} left the trip" if user.id == user_id else f"{name} was removed from the trip")
     db.commit()
+    if export_files:
+        storage.delete(export_files)
 
 
 # --------------------------------------------------------------------------- invites

@@ -9,6 +9,7 @@ import '../../core/theme.dart';
 import '../../core/theme_studio.dart';
 import '../../core/widgets.dart';
 import '../auth/login_screen.dart' show ServerButton;
+import '../trip/face_match_sheet.dart';
 
 const kInterestOptions = [
   'nature', 'food', 'beaches', 'mountains', 'trekking', 'adventure', 'culture', 'history',
@@ -474,8 +475,12 @@ class InvitationsScreen extends ConsumerWidget {
       ref.invalidate(myTripsProvider);
       if (!context.mounted) return;
       if (accept) {
-        toast(context, 'You joined ${(inv['trip'] as Map)['title']}');
-        context.push('/trip/${(inv['trip'] as Map)['id']}');
+        final trip = inv['trip'] as Map;
+        final tripId = '${trip['id']}';
+        final tripTitle = '${trip['title'] ?? 'this trip'}';
+        toast(context, 'You joined $tripTitle');
+        await showJoinAlbumPrivacySheet(context, ref, tripId: tripId, tripTitle: tripTitle);
+        if (context.mounted) context.push('/trip/$tripId');
       }
     } catch (e) {
       if (context.mounted) toast(context, e.toString(), error: true);

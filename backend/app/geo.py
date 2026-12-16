@@ -49,7 +49,7 @@ def read_exif(path: "Path | bytes") -> dict:
             out["width"], out["height"] = img.size
             exif = img.getexif()
     except Exception as exc:  # unreadable image
-        log.warning("EXIF read failed for %s: %s", path.name, exc)
+        log.warning("EXIF read failed for %s: %s", getattr(path, "name", "bytes"), exc)
         return out
 
     try:
@@ -76,15 +76,29 @@ def read_exif(path: "Path | bytes") -> dict:
     return out
 
 
-def thumbnail_bytes(src: "Path | bytes", max_side: int = 1024) -> bytes:
+def _save_stripped_jpeg(img: Image.Image, quality: int = 86) -> bytes:
+    """Re-encode pixel data only so EXIF, GPS, and device metadata are completely stripped."""
     from io import BytesIO
 
+    clean = Image.new("RGB", img.size)
+    clean.paste(img)
+    buf = BytesIO()
+    clean.save(buf, "JPEG", quality=quality, optimize=True)
+    return buf.getvalue()
+
+
+def thumbnail_bytes(src: "Path | bytes", max_side: int = 1024) -> bytes:
     with Image.open(_image_source(src)) as img:
         img = ImageOps.exif_transpose(img).convert("RGB")
-        img.thumbnail((max_side, max_side))
-        buf = BytesIO()
-        img.save(buf, "JPEG", quality=85, optimize=True)
-        return buf.getvalue()
+        img.thumbnail((max_side, max_side), Image.Resampling.LANCZOS)
+        return _save_stripped_jpeg(img, quality=85)
+
+
+def stripped_display_bytes(src: "Path | bytes", max_side: int = 2048) -> bytes:
+    with Image.open(_image_source(src)) as img:
+        img = ImageOps.exif_transpose(img).convert("RGB")
+        img.thumbnail((max_side, max_side), Image.Resampling.LANCZOS)
+        return _save_stripped_jpeg(img, quality=90)
 
 
 def make_thumbnail(src: Path, dst: Path, max_side: int = 1024) -> tuple[int, int]:

@@ -5,7 +5,7 @@ import copy
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
-from app import live, pipelines, routing
+from app import live, pipelines, routing, worker
 from app.auth import current_user, require_member
 from app.db import get_db
 from app.models import Photo, StopVisit, Trip, User, utcnow
@@ -27,8 +27,11 @@ def get_live(trip_id: str, day: int | None = None, user: User = Depends(current_
     trip = require_member(db, trip_id, user)
     if trip.status == "live" and live.trip_state.effective_status(trip) == "ended":
         live.auto_end(db, trip)
+        trip.album_revision = (trip.album_revision or 1) + 1
+        worker.queue_trip_editions(db, trip, reason="auto_end")
         system_message(db, trip.id, "🏁 The trip dates are over, so the trip was ended. Time for the album!")
         db.commit()
+        worker.wake()
     return live.live_payload(db, trip, user.id, day)
 
 
@@ -53,18 +56,35 @@ def start_trip(trip_id: str, user: User = Depends(current_user), db: Session = D
 def end_trip(trip_id: str, user: User = Depends(current_user), db: Session = Depends(get_db)):
     trip = require_member(db, trip_id, user)
     _host(trip, user)
-    if trip.status != "live":
+    if trip.status == "planned":
         raise HTTPException(status.HTTP_409_CONFLICT, "Only a trip that is on can be ended")
+    if trip.status == "ended":
+        # Idempotent repeated End Trip: keep the existing revision & edition jobs in place.
+        worker.queue_trip_editions(db, trip, reason="trip_ended")
+        db.commit()
+        worker.wake()
+        return live.live_payload(db, trip, user.id)
     days_left = max(0, len(live.plan_days(trip)) - live.today_day(trip))
     early = days_left > 0 or (trip.end_date is not None and live.local_today() < trip.end_date)
     trip.status, trip.ended_at = "ended", utcnow()
+    trip.album_revision = (trip.album_revision or 1) + 1
+    worker.queue_trip_editions(db, trip, reason="trip_ended")
     system_message(
         db, trip.id,
         f"🏁 {user.name} ended the trip{' early' if early else ''}. Time to settle up and make the album!",
     )
-    notify_trip(db, trip, "trip_ended", f"🏁 {trip.title} is over",
-                "Settle up and turn your photos into an album.", f"/trip/{trip.id}", user.id)
+    notify_trip(
+        db,
+        trip,
+        "trip_ended",
+        f"🏁 {trip.title} is over",
+        "Settle up and see your personal album take shape.",
+        f"/trip/{trip.id}/album",
+        user.id,
+        dedupe_prefix=f"trip_ended:{trip.id}:{trip.album_revision}",
+    )
     db.commit()
+    worker.wake()
     return live.live_payload(db, trip, user.id)
 
 
@@ -76,6 +96,8 @@ def resume_trip(trip_id: str, user: User = Depends(current_user), db: Session = 
     if not live.trip_state.can_resume(trip):
         raise HTTPException(status.HTTP_409_CONFLICT, "This trip's dates are over, so it stays a memory")
     trip.status, trip.ended_at = "live", None
+    trip.album_revision = (trip.album_revision or 1) + 1
+    worker.invalidate_stale_work(db, trip, mark_editions_stale=True)
     system_message(db, trip.id, f"▶️ {user.name} resumed the trip")
     db.commit()
     return live.live_payload(db, trip, user.id)

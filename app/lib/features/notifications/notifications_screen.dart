@@ -15,6 +15,7 @@ IconData notificationIcon(String kind) => switch (kind) {
       'match' => Icons.connect_without_contact,
       'expense' || 'settlement' => Icons.account_balance_wallet_outlined,
       'proposal' || 'proposal_applied' => Icons.how_to_vote_outlined,
+      'photo_review_needed' => Icons.fact_check_outlined,
       'album_ready' => Icons.auto_stories_outlined,
       'check_in' => Icons.verified_user_outlined,
       'sos' => Icons.sos_outlined,

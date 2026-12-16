@@ -11,6 +11,8 @@ os.environ.update(
     UPLOAD_DIR=str(_tmp / "uploads"),
     MODEL_DIR=str(_tmp / "models"),
     ENABLE_VISION="false",
+    ENABLE_FACE_MATCHING="false",
+    ENABLE_EMBEDDED_WORKER="false",
     ENABLE_GEOCODING="false",
     ENABLE_COVERS="false",
     UNSPLASH_ACCESS_KEY="",

@@ -190,7 +190,7 @@ def analyze(path: "Path | bytes") -> dict:
                 embedding=feat.cpu().numpy().astype(np.float16).tobytes(),
             )
         except Exception as exc:
-            log.warning("Vision analysis failed for %s: %s", path.name, exc)
+            log.warning("Vision analysis failed for %s: %s", getattr(path, "name", "bytes"), exc)
     return result
 
 

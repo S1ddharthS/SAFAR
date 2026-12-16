@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../core/api.dart';
 import '../../core/data.dart';
 import '../../core/widgets.dart';
+import '../trip/face_match_sheet.dart';
 
 /// A trip is a memory once the host ended it (or it auto-ended), or its dates are over.
 bool tripIsOver(Json t) {
@@ -75,7 +76,11 @@ Future<void> joinWithCode(BuildContext context, WidgetRef ref) async {
   try {
     final trip = await ref.read(apiProvider).post('/invites/$clean/accept') as Map;
     ref.invalidate(myTripsProvider);
-    if (context.mounted) context.push('/trip/${trip['id']}');
+    if (!context.mounted) return;
+    final tripId = '${trip['id']}';
+    final tripTitle = '${trip['title'] ?? 'this trip'}';
+    await showJoinAlbumPrivacySheet(context, ref, tripId: tripId, tripTitle: tripTitle);
+    if (context.mounted) context.push('/trip/$tripId');
   } catch (e) {
     if (context.mounted) toast(context, e.toString(), error: true);
   }

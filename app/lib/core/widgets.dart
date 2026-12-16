@@ -8,6 +8,7 @@ import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 
 import 'api.dart';
+import 'session.dart';
 import 'theme.dart';
 
 export 'theme.dart' show SafarThemeContext, SafarPalette, SafarThemePreset, kSerif;
@@ -319,7 +320,7 @@ class SafarAvatar extends StatelessWidget {
   }
 }
 
-/// Image from the SAFAR server (relative `/uploads/...` paths are resolved).
+/// Image from the SAFAR server (protected paths receive Bearer auth and account-scoped cache keys).
 class NetImage extends ConsumerWidget {
   const NetImage(this.path, {super.key, this.fit = BoxFit.cover, this.borderRadius, this.label});
 
@@ -330,11 +331,20 @@ class NetImage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final url = ref.watch(apiProvider).url(path);
+    final api = ref.watch(apiProvider);
+    final session = ref.watch(sessionProvider);
+    final url = api.url(path);
+    final isServerMedia = url.isNotEmpty && (url.startsWith(api.baseUrl) || (path != null && path!.startsWith('/')));
+    final headers = (isServerMedia && session.token != null && session.token!.isNotEmpty)
+        ? {'Authorization': 'Bearer ${session.token}'}
+        : null;
+    final cacheKey = isServerMedia ? '${session.userId}:$url' : url;
     Widget child = url.isEmpty
         ? _ImageFallback(label: label)
         : CachedNetworkImage(
             imageUrl: url,
+            cacheKey: cacheKey,
+            httpHeaders: headers,
             fit: fit,
             placeholder: (_, __) => const _ImageFallback(loading: true),
             errorWidget: (_, __, ___) => _ImageFallback(label: label),
