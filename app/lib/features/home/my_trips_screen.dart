@@ -97,7 +97,9 @@ class _MyTripsScreenState extends ConsumerState<MyTripsScreen> {
   Widget build(BuildContext context) {
     final trips = ref.watch(myTripsProvider);
     return Scaffold(
+      backgroundColor: Colors.transparent,
       appBar: AppBar(
+        backgroundColor: Colors.transparent,
         title: const Text('Trips'),
         actions: [
           IconButton(
@@ -128,7 +130,7 @@ class _MyTripsScreenState extends ConsumerState<MyTripsScreen> {
             };
             return ListView(
               physics: const AlwaysScrollableScrollPhysics(),
-              padding: const EdgeInsets.fromLTRB(18, 4, 18, 28),
+              padding: const EdgeInsets.fromLTRB(18, 4, 18, 108),
               children: [
                 SafarSegmentedBar<_Filter>(
                   selected: _filter,
@@ -147,10 +149,10 @@ class _MyTripsScreenState extends ConsumerState<MyTripsScreen> {
                     message: list.isEmpty
                         ? 'Plan a trip with AI, join an open trip, or enter a friend\'s invite code.'
                         : 'Trips you ${_filter == _Filter.hosting ? 'host' : 'have'} will show up here.',
-                    action: FilledButton.icon(
+                    action: ThreeGradientPillButton(
                       onPressed: () => context.go('/plan'),
-                      icon: const Icon(Icons.auto_awesome, size: 17),
-                      label: const Text('Plan with AI'),
+                      icon: Icons.auto_awesome,
+                      label: 'Plan with AI',
                     ),
                   )
                 else

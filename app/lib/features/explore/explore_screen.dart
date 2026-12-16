@@ -34,6 +34,7 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
     final trips = ref.watch(exploreProvider);
     final query = ref.watch(exploreQueryProvider);
     return Scaffold(
+      backgroundColor: Colors.transparent,
       body: SafeArea(
         bottom: false,
         child: RefreshIndicator(
@@ -101,7 +102,7 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
                             icon: Icons.group_add_outlined,
                             title: query.isEmpty ? 'No open trips right now' : 'No open trips to $query yet',
                             message: 'Be the first: plan a trip and switch on "Open trip" so travellers can ask to join.',
-                            action: FilledButton(onPressed: () => context.go('/plan'), child: const Text('Plan a trip')),
+                            action: ThreeGradientPillButton(onPressed: () => context.go('/plan'), icon: Icons.auto_awesome, label: 'Plan a trip'),
                           ),
                         ),
                       ]
@@ -114,7 +115,7 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
                           ),
                         ),
                         SliverPadding(
-                          padding: const EdgeInsets.fromLTRB(18, 0, 18, 28),
+                          padding: const EdgeInsets.fromLTRB(18, 0, 18, 108),
                           sliver: SliverList.separated(
                             itemCount: list.length,
                             separatorBuilder: (_, __) => const SizedBox(height: 14),

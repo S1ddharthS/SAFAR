@@ -58,27 +58,23 @@ class _AppShellState extends ConsumerState<AppShell> with WidgetsBindingObserver
 
   @override
   Widget build(BuildContext context) {
-    final palette = context.safar;
     final shell = widget.shell;
     return Scaffold(
-      body: shell,
-      bottomNavigationBar: Container(
-        decoration: BoxDecoration(
-          color: palette.surface,
-          border: Border(top: BorderSide(color: palette.line, width: 0.8)),
-          boxShadow: [BoxShadow(color: palette.shadow.withValues(alpha: 0.05), blurRadius: 18, offset: const Offset(0, -4))],
-        ),
-        child: NavigationBar(
-          selectedIndex: shell.currentIndex,
-          onDestinationSelected: (i) => shell.goBranch(i, initialLocation: i == shell.currentIndex),
-          destinations: const [
-            NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home_rounded), label: 'Home'),
-            NavigationDestination(icon: Icon(Icons.explore_outlined), selectedIcon: Icon(Icons.explore), label: 'Explore'),
-            NavigationDestination(icon: Icon(Icons.auto_awesome_outlined), selectedIcon: Icon(Icons.auto_awesome), label: 'Plan'),
-            NavigationDestination(icon: Icon(Icons.luggage_outlined), selectedIcon: Icon(Icons.luggage), label: 'Trips'),
-            NavigationDestination(icon: Icon(Icons.person_outline), selectedIcon: Icon(Icons.person), label: 'Profile'),
-          ],
-        ),
+      extendBody: true,
+      body: ThreeUiBackdrop(
+        intensity: ThreeUiBackdropIntensity.rich,
+        child: shell,
+      ),
+      bottomNavigationBar: ThreeFloatingDock(
+        currentIndex: shell.currentIndex,
+        onSelected: (i) => shell.goBranch(i, initialLocation: i == shell.currentIndex),
+        items: const [
+          ThreeDockItem(icon: Icons.home_outlined, selectedIcon: Icons.home_rounded, label: 'Home'),
+          ThreeDockItem(icon: Icons.explore_outlined, selectedIcon: Icons.explore, label: 'Explore'),
+          ThreeDockItem(icon: Icons.auto_awesome_outlined, selectedIcon: Icons.auto_awesome, label: 'Plan'),
+          ThreeDockItem(icon: Icons.luggage_outlined, selectedIcon: Icons.luggage, label: 'Trips'),
+          ThreeDockItem(icon: Icons.person_outline, selectedIcon: Icons.person, label: 'Profile'),
+        ],
       ),
     );
   }

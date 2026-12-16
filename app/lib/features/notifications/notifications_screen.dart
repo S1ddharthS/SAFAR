@@ -59,13 +59,17 @@ class CountBadge extends StatelessWidget {
 class NotificationsScreen extends ConsumerWidget {
   const NotificationsScreen({super.key});
 
+  static const _shellRoots = {'/home', '/explore', '/plan', '/trips', '/profile'};
+
   Future<void> _open(BuildContext context, WidgetRef ref, Json n) async {
     if (n['read'] != true) {
       ref.read(apiProvider).post('/notifications/${n['id']}/read').ignore();
       ref.read(unreadNotificationsProvider.notifier).update((c) => c > 0 ? c - 1 : 0);
     }
     final link = '${n['link'] ?? ''}';
-    if (link.startsWith('/')) {
+    if (_shellRoots.contains(link)) {
+      context.go(link);
+    } else if (link.startsWith('/')) {
       await context.push(link);
     }
     ref.invalidate(notificationsProvider);

@@ -358,6 +358,7 @@ class _RouteMap extends StatelessWidget {
     final line = ((route['line'] as List?) ?? const [])
         .map((p) => LatLng(((p as List)[0] as num).toDouble(), (p[1] as num).toDouble()))
         .toList();
+    final distinct = line.map((p) => '${p.latitude.toStringAsFixed(4)},${p.longitude.toStringAsFixed(4)}').toSet();
     Widget pin(String emoji, {double size = 30}) => Container(
           width: size,
           height: size,
@@ -371,9 +372,15 @@ class _RouteMap extends StatelessWidget {
         height: 150,
         child: IgnorePointer(
           child: FlutterMap(
-            options: MapOptions(
-              initialCameraFit: CameraFit.bounds(bounds: LatLngBounds.fromPoints(line), padding: const EdgeInsets.all(28)),
-            ),
+            options: distinct.length < 2
+                ? MapOptions(initialCenter: line.first, initialZoom: 15)
+                : MapOptions(
+                    initialCameraFit: CameraFit.bounds(
+                      bounds: LatLngBounds.fromPoints(line),
+                      padding: const EdgeInsets.all(28),
+                      maxZoom: 16,
+                    ),
+                  ),
             children: [
               TileLayer(urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', userAgentPackageName: 'app.safar.safar'),
               PolylineLayer(polylines: [

@@ -22,12 +22,14 @@ class SafarApp extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final preset = ref.watch(themePresetProvider);
+    final mode = ref.watch(themeModeProvider);
     return MaterialApp.router(
       title: 'SAFAR',
       debugShowCheckedModeBanner: false,
-      theme: SafarTheme.light(),
-      darkTheme: SafarTheme.dark(),
-      themeMode: ref.watch(themeModeProvider),
+      theme: SafarTheme.build(preset, Brightness.light),
+      darkTheme: SafarTheme.build(preset, Brightness.dark),
+      themeMode: mode,
       routerConfig: ref.watch(routerProvider),
     );
   }

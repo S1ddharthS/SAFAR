@@ -1,12 +1,17 @@
+import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:safar/core/session.dart';
+import 'package:safar/core/theme.dart';
+import 'package:safar/core/theme_studio.dart';
 import 'package:safar/core/widgets.dart';
+import 'package:safar/features/planner/plan_view.dart';
 import 'package:safar/main.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   appFlowTests();
+  threeUiAndThemeTests();
 
   test('money formats rupees with Indian grouping', () {
     expect(money(150000), '₹1,50,000');
@@ -33,7 +38,10 @@ Future<void> _pumpApp(WidgetTester tester, Map<String, Object> prefs) async {
   final instance = await SharedPreferences.getInstance();
   await tester.pumpWidget(ProviderScope(
     overrides: [prefsProvider.overrideWithValue(instance)],
-    child: const SafarApp(),
+    child: const MediaQuery(
+      data: MediaQueryData(size: Size(800, 600), disableAnimations: true),
+      child: SafarApp(),
+    ),
   ));
   await tester.pumpAndSettle();
 }
@@ -55,5 +63,91 @@ void appFlowTests() {
     await tester.tap(find.text('New to SAFAR? Create an account'));
     await tester.pumpAndSettle();
     expect(find.text('Start your first journey.'), findsOneWidget);
+  });
+
+  testWidgets('PlanMap handles duplicate coordinates without crashing', (tester) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: PlanMap(days: [
+            {
+              'day': 1,
+              'items': [
+                {'name': 'Houseboat', 'type': 'stay', 'lat': 9.4981, 'lon': 76.3388},
+                {'name': 'Dinner', 'type': 'food', 'lat': 9.4981, 'lon': 76.3388},
+              ],
+            },
+          ]),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('Day 1'), findsOneWidget);
+  });
+}
+
+void threeUiAndThemeTests() {
+  testWidgets('SafarTheme builds all 8 presets for light and dark brightness', (tester) async {
+    expect(SafarThemePreset.values.length, 8);
+    for (final preset in SafarThemePreset.values) {
+      for (final brightness in Brightness.values) {
+        final theme = SafarTheme.build(preset, brightness);
+        final palette = theme.extension<SafarPalette>()!;
+        expect(palette.preset, preset);
+        expect(palette.isDark, brightness == Brightness.dark);
+      }
+    }
+  });
+
+  testWidgets('ThreeUI buttons and Theme Studio switch across all 8 presets cleanly', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    await tester.pumpWidget(ProviderScope(
+      overrides: [prefsProvider.overrideWithValue(prefs)],
+      child: MaterialApp(
+        theme: SafarTheme.light(),
+        home: MediaQuery(
+          data: const MediaQueryData(disableAnimations: true),
+          child: Builder(
+            builder: (context) => Scaffold(
+              body: ThreeUiBackdrop(
+                intensity: ThreeUiBackdropIntensity.rich,
+                child: SingleChildScrollView(
+                  child: Column(
+                    children: [
+                      ThreeIgnitionButton(label: 'Ignition CTA', onPressed: () {}),
+                      ThreeLiquidMetalButton(label: 'Metal CTA', onPressed: () {}),
+                      ThreeGradientBeamButton(label: 'Beam CTA', onPressed: () {}),
+                      ThreeTactileButton(label: 'Tactile CTA', onPressed: () {}),
+                      ThreeGlassButton(label: 'Glass CTA', spinningBorder: true, onPressed: () {}),
+                      ThreeThemePill(onTap: () => showSafarThemeStudio(context)),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    ));
+
+    await tester.pump();
+    expect(find.text('Ignition CTA'), findsOneWidget);
+    expect(find.text('Metal CTA'), findsOneWidget);
+    expect(find.text('Beam CTA'), findsOneWidget);
+    expect(find.text('Tactile CTA'), findsOneWidget);
+    expect(find.text('Glass CTA'), findsOneWidget);
+
+    await tester.tap(find.text('Warm Editorial'));
+    await tester.pumpAndSettle();
+    expect(find.text('Theme Studio'), findsOneWidget);
+
+    for (final preset in SafarThemePreset.values) {
+      await tester.ensureVisible(find.text(preset.title).last);
+      await tester.tap(find.text(preset.title).last);
+      await tester.pumpAndSettle();
+      expect(prefs.getString('theme_preset'), preset.name);
+      expect(prefs.getString('theme_mode'), preset.preferredMode.name);
+    }
   });
 }

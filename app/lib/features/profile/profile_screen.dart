@@ -6,6 +6,7 @@ import '../../core/api.dart';
 import '../../core/data.dart';
 import '../../core/session.dart';
 import '../../core/theme.dart';
+import '../../core/theme_studio.dart';
 import '../../core/widgets.dart';
 import '../auth/login_screen.dart' show ServerButton;
 
@@ -32,28 +33,6 @@ class ProfileScreen extends ConsumerWidget {
     if (ok == true) await ref.read(sessionProvider.notifier).logout();
   }
 
-  Future<void> _pickTheme(BuildContext context, WidgetRef ref) async {
-    final current = ref.read(themeModeProvider);
-    final mode = await showSafarSheet<ThemeMode>(
-      context,
-      builder: (context) => Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        const SafarSheetHeader(title: 'Appearance'),
-        for (final (m, label, icon) in [
-          (ThemeMode.system, 'Match my phone', Icons.brightness_auto_outlined),
-          (ThemeMode.light, 'Light', Icons.light_mode_outlined),
-          (ThemeMode.dark, 'Dark', Icons.dark_mode_outlined),
-        ])
-          ListTile(
-            leading: Icon(icon),
-            title: Text(label),
-            trailing: m == current ? Icon(Icons.check, color: context.safar.ember) : null,
-            onTap: () => Navigator.pop(context, m),
-          ),
-      ]),
-    );
-    if (mode != null) await ref.read(themeModeProvider.notifier).set(mode);
-  }
-
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final palette = context.safar;
@@ -64,17 +43,24 @@ class ProfileScreen extends ConsumerWidget {
     final requests = ref.watch(myRequestsProvider).valueOrNull;
     final sent = (requests?['sent'] as List?)?.length ?? 0;
     final health = ref.watch(healthProvider);
-    final themeLabel = switch (ref.watch(themeModeProvider)) {
-      ThemeMode.system => 'Match my phone',
+    final currentPreset = ref.watch(themePresetProvider);
+    final modeLabel = switch (ref.watch(themeModeProvider)) {
+      ThemeMode.system => 'Auto',
       ThemeMode.light => 'Light',
       ThemeMode.dark => 'Dark',
     };
+    final themeLabel = '${currentPreset.title} · $modeLabel';
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Profile'), actions: [
-        IconButton(tooltip: 'Edit profile', onPressed: () => context.push('/profile/edit'), icon: const Icon(Icons.edit_outlined)),
-        const SizedBox(width: 4),
-      ]),
+      backgroundColor: Colors.transparent,
+      appBar: AppBar(
+        backgroundColor: Colors.transparent,
+        title: const Text('Profile'),
+        actions: [
+          IconButton(tooltip: 'Edit profile', onPressed: () => context.push('/profile/edit'), icon: const Icon(Icons.edit_outlined)),
+          const SizedBox(width: 4),
+        ],
+      ),
       body: RefreshIndicator(
         onRefresh: () async {
           ref.invalidate(myTripsProvider);
@@ -83,7 +69,7 @@ class ProfileScreen extends ConsumerWidget {
         },
         child: ListView(
           physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.fromLTRB(18, 8, 18, 32),
+          padding: const EdgeInsets.fromLTRB(18, 8, 18, 112),
           children: [
             SafarCard(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -145,6 +131,73 @@ class ProfileScreen extends ConsumerWidget {
                 for (final i in interests) StatusChip(i, tone: ChipTone.ember),
               ]),
             const SizedBox(height: 22),
+            SectionHeader(
+              eyebrow: 'Atmosphere',
+              title: 'Themes',
+              action: 'Customize',
+              onAction: () => showSafarThemeStudio(context),
+            ),
+            SizedBox(
+              height: 82,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                itemCount: SafarThemePreset.values.length,
+                separatorBuilder: (_, __) => const SizedBox(width: 10),
+                itemBuilder: (context, i) {
+                  final p = SafarThemePreset.values[i];
+                  final selected = p == currentPreset;
+                  return SizedBox(
+                    width: 162,
+                    child: ThreeGlassCard(
+                      padding: const EdgeInsets.all(12),
+                      radius: 18,
+                      glowBorder: selected,
+                      accent: p.swatchAccent,
+                      onTap: () => ref.read(themePresetProvider.notifier).set(p, applyPreferredMode: true),
+                      child: Row(
+                        children: [
+                          Container(
+                            width: 34,
+                            height: 34,
+                            decoration: BoxDecoration(
+                              color: p.swatchBg,
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(color: palette.line),
+                            ),
+                            child: Center(
+                              child: Container(
+                                width: 14,
+                                height: 14,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  gradient: LinearGradient(colors: [p.swatchAccent, p.swatchSecondary]),
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(p.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: context.texts.titleSmall?.copyWith(fontSize: 12.5)),
+                                const SizedBox(height: 2),
+                                Text(selected ? 'Active' : 'Tap to use',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: context.texts.labelSmall?.copyWith(color: selected ? palette.ember : palette.faint, fontSize: 10.5)),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+            const SizedBox(height: 22),
             const SectionHeader(eyebrow: 'Account', title: 'Settings'),
             SafarCard(
               padding: EdgeInsets.zero,
@@ -195,7 +248,7 @@ class ProfileScreen extends ConsumerWidget {
                   icon: Icons.palette_outlined,
                   title: 'Appearance',
                   subtitle: themeLabel,
-                  onTap: () => _pickTheme(context, ref),
+                  onTap: () => showSafarThemeStudio(context),
                 ),
                 const Divider(height: 1),
                 _SettingsRow(

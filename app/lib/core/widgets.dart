@@ -10,7 +10,8 @@ import 'package:intl/intl.dart';
 import 'api.dart';
 import 'theme.dart';
 
-export 'theme.dart' show SafarThemeContext, SafarPalette, kSerif;
+export 'theme.dart' show SafarThemeContext, SafarPalette, SafarThemePreset, kSerif;
+export 'three_ui.dart';
 
 // ---------------------------------------------------------------- formatting
 
@@ -172,27 +173,49 @@ class SafarCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = context.safar;
+    final br = BorderRadius.circular(radius);
+    final customFill = color != null;
     final content = AnimatedContainer(
-      duration: const Duration(milliseconds: 200),
+      duration: const Duration(milliseconds: 220),
       curve: Curves.easeOutCubic,
       padding: padding,
       decoration: BoxDecoration(
-        color: color ?? palette.surface,
-        borderRadius: BorderRadius.circular(radius),
-        border: Border.all(color: borderColor ?? palette.line, width: 0.85),
-        boxShadow: [BoxShadow(color: palette.shadow.withValues(alpha: 0.04), blurRadius: 16, offset: const Offset(0, 6))],
+        color: customFill ? color : null,
+        gradient: customFill
+            ? null
+            : LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [
+                  palette.glass,
+                  Color.lerp(palette.surface, palette.raised, palette.isDark ? 0.42 : 0.18)!
+                      .withValues(alpha: palette.isDark ? 0.84 : 0.91),
+                ],
+              ),
+        borderRadius: br,
+        border: Border.all(
+          color: borderColor ?? (palette.isDark ? palette.glassRim.withValues(alpha: 0.22) : palette.line),
+          width: 0.95,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: palette.shadow.withValues(alpha: palette.isDark ? 0.28 : 0.055),
+            blurRadius: 20,
+            offset: const Offset(0, 8),
+          ),
+        ],
       ),
       child: child,
     );
     if (onTap == null) return content;
     return Material(
       color: Colors.transparent,
-      child: InkWell(onTap: onTap, borderRadius: BorderRadius.circular(radius), child: content),
+      child: InkWell(onTap: onTap, borderRadius: br, child: content),
     );
   }
 }
 
-/// Warm gradient banner used for hero cards (dashboard trip, trip header).
+/// Gradient glass hero panel used for top banners (dashboard trip, trip header).
 class HeroPanel extends StatelessWidget {
   const HeroPanel({super.key, required this.child, this.padding = const EdgeInsets.fromLTRB(20, 18, 20, 18)});
   final Widget child;
@@ -201,17 +224,35 @@ class HeroPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = context.safar;
+    final radius = BorderRadius.circular(26);
     return Container(
       padding: padding,
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(26),
+        borderRadius: radius,
         gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: [palette.surface, palette.emberSoft.withValues(alpha: 0.7)],
+          colors: [
+            palette.glass,
+            Color.lerp(palette.surface, palette.emberSoft, palette.isDark ? 0.65 : 0.72)!,
+          ],
         ),
-        border: Border.all(color: palette.line, width: 0.9),
-        boxShadow: [BoxShadow(color: palette.shadow.withValues(alpha: 0.08), blurRadius: 24, offset: const Offset(0, 12))],
+        border: Border.all(
+          color: palette.isDark ? palette.ember.withValues(alpha: 0.35) : palette.line,
+          width: 1.0,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: palette.shadow.withValues(alpha: palette.isDark ? 0.36 : 0.08),
+            blurRadius: 26,
+            offset: const Offset(0, 12),
+          ),
+          BoxShadow(
+            color: palette.glow.withValues(alpha: palette.isDark ? 0.14 : 0.06),
+            blurRadius: 30,
+            offset: const Offset(0, 6),
+          ),
+        ],
       ),
       child: child,
     );
@@ -228,10 +269,19 @@ class IconBox extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = context.safar;
+    final bg = background ?? palette.emberSoft;
     return Container(
       width: size,
       height: size,
-      decoration: BoxDecoration(color: background ?? palette.emberSoft, borderRadius: BorderRadius.circular(size * 0.32)),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [Color.lerp(bg, Colors.white, palette.isDark ? 0.08 : 0.25)!, bg],
+        ),
+        borderRadius: BorderRadius.circular(size * 0.32),
+        border: Border.all(color: (color ?? palette.ember).withValues(alpha: 0.22), width: 0.8),
+      ),
       child: Icon(icon, size: size * 0.5, color: color ?? palette.ember),
     );
   }
@@ -753,15 +803,37 @@ class SafarSegmentedBar<T> extends StatelessWidget {
             final active = item.value == selected;
             return InkWell(
               onTap: () => onSelected(item.value),
-              borderRadius: BorderRadius.circular(14),
+              borderRadius: BorderRadius.circular(999),
               child: AnimatedContainer(
-                duration: const Duration(milliseconds: 180),
+                duration: const Duration(milliseconds: 200),
                 curve: Curves.easeOutCubic,
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 10),
                 decoration: BoxDecoration(
-                  color: active ? palette.ink : palette.surface,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: active ? palette.ink : palette.line, width: 0.9),
+                  gradient: active
+                      ? LinearGradient(
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                          colors: [
+                            palette.ink,
+                            Color.lerp(palette.ink, palette.ember, 0.18)!,
+                          ],
+                        )
+                      : null,
+                  color: active ? null : palette.glass,
+                  borderRadius: BorderRadius.circular(999),
+                  border: Border.all(
+                    color: active ? palette.ink : palette.line,
+                    width: 0.95,
+                  ),
+                  boxShadow: active
+                      ? [
+                          BoxShadow(
+                            color: palette.glow.withValues(alpha: palette.isDark ? 0.24 : 0.14),
+                            blurRadius: 12,
+                            offset: const Offset(0, 4),
+                          ),
+                        ]
+                      : null,
                 ),
                 child: Row(mainAxisSize: MainAxisSize.min, children: [
                   if (item.icon != null) ...[
