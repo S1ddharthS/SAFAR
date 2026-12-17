@@ -76,3 +76,15 @@ flutter run -d chrome --web-port 5173
   flutter test
   ```
 - Local debug builds permit cleartext HTTP strictly to `localhost`, `127.0.0.1`, and Android emulator `10.0.2.2`; release builds require HTTPS.
+
+## Using the trip dashboard
+
+Start the API first with `backend\run-supabase.cmd`, then use `app\run.cmd` for an authorised USB Android device or `npm run dev` inside `web`. Back up the database before upgrading. The backend runs Alembic on startup. Revision `0004_travel` adds coordination data, travel documents and expense fields. Keep the Supabase Storage bucket private.
+
+- **Travel together.** The organiser can set a meeting point, create named subgroups by assigning members, delegate leadership and appoint coordinators. One leader or coordinator marks arrival and departure for the members travelling together in their subgroup. Travellers can step out for independent progress. A shared update records what the group reported. It does not verify anyone's physical location.
+- **Find people.** Quick replies last 30 minutes. A shared location is a single snapshot visible to trip members for up to 15 minutes during a live trip. Use Stop sharing to remove it early. The API filters expired pins and clears them on subsequent coordination writes. Routine updates can be muted per trip.
+- **Change plans.** The organiser can preview delays, fix appointments, reorder unvisited days and replace unlocked stops. Review timing conflicts before applying changes. Undo restores the most recent matching schedule when visit and photo history permit. Route previews label fallback estimates. Check opening times and traffic separately.
+- **Record costs.** Personal expenses are private. Group costs support percentage and custom splits. The shared fund records contributions and spending by the organiser. SAFAR does not hold money or verify UPI transfers. Check the recipient and amount before paying. Receipt reading sends the selected image to the configured AI provider with consent. Review its output before saving.
+- **Save bookings.** PDFs, JPEGs and PNGs up to 10 MB are private by default. Sharing makes a file available to trip members. Reminders appear on the dashboard in the 24 hours before a booking. Downloaded copies are outside SAFAR's access controls.
+- **Prepare for poor signal.** Save an itinerary from the Flutter dashboard before going offline. Offline trips includes coordinates and private device notes. Save again to refresh the itinerary. Removing the copy also removes its notes. Pending expenses retry when the app reconnects. Check Offline trips for rejected entries. The web dashboard exports a text itinerary. Road maps and shared group actions need a connection.
+- **Deployment.** Forward WebSocket upgrades for the trip updates endpoint. Live invalidation is process-local. Use one API worker for immediate updates across clients. The dashboard also polls while active.

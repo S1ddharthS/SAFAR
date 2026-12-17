@@ -9,6 +9,7 @@ import { client, http, endDate, Notice } from "./core";
 import Planner from "./Planner";
 import Journey from "./Journey";
 import { Checklist, Expenses } from "./Organise";
+import { Today } from "./Today";
 import { Home } from "./Home";
 import { type ReactNode } from "react";
 const me = { id: "a", name: "Test", interests: ["nature"] };
@@ -280,4 +281,15 @@ test("followers see host updates without movement controls and can split off", a
   } finally {
     responses[url] = original;
   }
+});
+
+test("live home shows the current place, meetup and next stop", async () => {
+  responses["/trips/1/dashboard"] = {
+    status:"live", day:{day:1}, stops, current_index:0, next_index:1, together_count:3,
+    progress:{done:0,total:2}, currency:"INR", spent:120, alerts:[], meetup:"Gate B",
+  };
+  mount(<Today trip={{...t,title:"Trip",status:"live"}} compact />);
+  expect(await screen.findByText("Meet at Gate B")).toBeTruthy();
+  expect(screen.getByText(/Next · Museum/)).toBeTruthy();
+  expect(screen.getByText("Cafe")).toBeTruthy();
 });

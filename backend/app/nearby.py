@@ -22,6 +22,8 @@ _NOMINATIM_WORDS = {
     "pharmacy": ["pharmacy"],
     "police": ["police"],
     "fuel": ["fuel"],
+    "parking": ["parking"], "charging": ["charging station"], "stay": ["hotel"],
+    "shopping": ["marketplace"], "sights": ["attraction"],
     "toilets": ["toilets"],
 }
 
@@ -34,6 +36,11 @@ KINDS: dict[str, tuple[str, str]] = {
     "pharmacy": ("Pharmacies", '["amenity"="pharmacy"]'),
     "police": ("Police", '["amenity"="police"]'),
     "fuel": ("Fuel", '["amenity"="fuel"]'),
+    "parking": ("Parking", '["amenity"="parking"]'),
+    "charging": ("EV charging", '["amenity"="charging_station"]'),
+    "shopping": ("Markets", '["amenity"="marketplace"]'),
+    "stay": ("Stays", '["tourism"~"^(hotel|hostel|guest_house)$"]'),
+    "sights": ("Local sights", '["tourism"~"^(attraction|viewpoint|museum|artwork)$"]'),
     "toilets": ("Toilets", '["amenity"="toilets"]'),
 }
 

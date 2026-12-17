@@ -212,6 +212,9 @@ export function Inbox() {
   );
 }
 export function Nearby() {
+  const trip = new URLSearchParams(location.search).get("trip");
+  const b = trip && /^[a-zA-Z0-9_-]+$/.test(trip) ? "/trips/" + trip : "";
+  const live = useData(b ? b + "/live" : "");
   const [loc, set] = useState(""),
     [kind, choose] = useState("food"),
     [radius, range] = useState("1500"),
@@ -259,6 +262,29 @@ export function Nearby() {
         {q.data?.map((p, i) => (
           <div className="panel stack" key={i}>
             <h3>{p.name}</h3>
+            {p.opening_hours && <small>{p.opening_hours}</small>}
+            {live.data?.is_owner && live.data?.status !== "ended" && (
+              <button
+                disabled={busy}
+                onClick={() => {
+                  const d = live.data!;
+                  if (confirm("Add " + p.name + " to day " + d.day.day + " for the group?"))
+                    run(
+                      () =>
+                        post(b + "/stops/" + d.day.day + "/insert", {
+                          name: p.name,
+                          lat: p.lat,
+                          lon: p.lon,
+                          after_index: d.current_index ?? (d.next_index ?? d.stops.length) - 1,
+                          group: ["food", "cafe"].includes(kind) ? "food" : "worth",
+                        }),
+                      "Stop added",
+                    );
+                }}
+              >
+                Add to itinerary
+              </button>
+            )}
             {p.distance_m} metres away<External url={maps(p)}>Directions ↗</External>
           </div>
         ))}

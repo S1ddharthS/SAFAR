@@ -384,6 +384,13 @@ class _OverviewSection extends ConsumerWidget {
         (start == null || !today.isBefore(DateUtils.dateOnly(start).subtract(const Duration(days: 1))));
 
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      SafarActionTile(
+        icon: Icons.dashboard_outlined,
+        label: 'Trip dashboard',
+        caption: 'Group, schedule, bookings and offline access',
+        onTap: () => context.push('/trip/$id/today'),
+      ),
+      const SizedBox(height: 12),
       if (liveNow || startable || endedJourney) ...[
         _JourneyBanner(tripId: id, live: liveNow, ended: endedJourney, host: trip['my_role'] == 'owner'),
         const SizedBox(height: 12),

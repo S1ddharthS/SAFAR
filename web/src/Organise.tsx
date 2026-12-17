@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { base, fields, useData, useTask, post, del, patch, http, money, Bars, Wait, type Data } from "./core";
 import { Trash2 } from "lucide-react";
 export function Expenses({ t }: { t: Data }) {
@@ -9,7 +9,33 @@ export function Expenses({ t }: { t: Data }) {
     me = useData("/me"),
     s = balance.data,
     { run, busy } = useTask();
-  const [custom, set] = useState(false);
+  const [split, set] = useState("equal"),
+    [scope, setScope] = useState("group"),
+    custom = split !== "equal",
+    [lines, setLines] = useState<string[]>([]);
+  const editor = useRef<HTMLFormElement>(null);
+  function draft(title: string, amount?: number) {
+    if (!editor.current) return;
+    (editor.current.elements.namedItem("title") as HTMLInputElement).value = title;
+    if (amount) (editor.current.elements.namedItem("amount") as HTMLInputElement).value = String(amount);
+  }
+  function dictate() {
+    const browser = window as any;
+    const Speech = browser.SpeechRecognition || browser.webkitSpeechRecognition;
+    if (!Speech) {
+      alert("Use the microphone on your keyboard to dictate an expense.");
+      return;
+    }
+    const speech = new Speech();
+    speech.lang = "en-IN";
+    speech.onresult = (e: any) => {
+      const text = e.results[0][0].transcript;
+      const sum = text.replaceAll(",", "").match(/[0-9]+(?:[.][0-9]+)?/);
+      draft(text, sum ? Number(sum[0]) : undefined);
+    };
+    speech.onerror = () => alert("Speech unavailable. Enter the expense manually.");
+    speech.start();
+  }
   async function download() {
     const r = await http.get(path + "/export", { responseType: "blob" });
     const a = document.createElement("a");
@@ -43,37 +69,103 @@ export function Expenses({ t }: { t: Data }) {
             ))}
           </div>
           <Bars values={s.by_category} />
+          <p>
+            Shared funds {money(s.wallet || 0)} | Personal spend {money(s.personal || 0)}
+          </p>
+          <small>
+            Contributions and purchases are records only. Shared funds do not change individual debts.
+          </small>
         </div>
       )}
       {q.data && me.data && (
         <form
+          ref={editor}
           className="stack panel"
           onSubmit={(e) => {
             const form = e.currentTarget,
               ids = new FormData(form).getAll("split"),
               v = fields(e);
             run(async () => {
-              if (!custom && !ids.length) throw new Error("Select at least one traveller.");
+              if (scope === "group" && !custom && !ids.length)
+                throw new Error("Select at least one traveller.");
               const shares = custom
                 ? Object.fromEntries(
                     t.members.filter((m: Data) => +v[m.id] > 0).map((m: Data) => [m.id, +v[m.id]]),
                   )
                 : undefined;
-              if (custom && !Object.keys(shares!).length) throw new Error("Enter each traveller’s share.");
+              if (scope === "group" && custom && !Object.keys(shares!).length)
+                throw new Error("Enter each traveller’s share.");
               await post(path, {
                 amount: +v.amount,
                 title: v.title,
                 category: v.category,
                 paid_by: v.paid_by,
+                scope,
                 split_between: ids,
-                shares,
+                shares: split === "custom" ? shares : undefined,
+                percentages: split === "percent" ? shares : undefined,
               });
               form.reset();
-              set(false);
+              set("equal");
+              setScope("group");
+              setLines([]);
             }, "Expense added");
           }}
         >
           <h3>Add an expense</h3>
+          <div className="line">
+            <button type="button" className="soft" onClick={dictate}>
+              Dictate expense
+            </button>
+            <label>
+              Scan receipt
+              <input
+                type="file"
+                accept="image/jpeg,image/png"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = "";
+                  if (
+                    !file ||
+                    !confirm(
+                      "Send this receipt to the configured AI provider (Gemini or Ollama) to extract totals? Hide card or account details first.",
+                    )
+                  )
+                    return;
+                  run(
+                    async () => {
+                      const form = new FormData();
+                      form.append("file", file);
+                      form.append("consent", "true");
+                      const result = await post(b + "/receipt", form);
+                      draft(result.title, result.amount);
+                      setLines(result.items);
+                    },
+                    "Review before saving",
+                    false,
+                  );
+                }}
+              />
+            </label>
+          </div>
+          {lines.map((line, i) => (
+            <small key={i}>{line}</small>
+          ))}
+          <label>
+            Record as
+            <select
+              value={scope}
+              onChange={(e) => {
+                setScope(e.target.value);
+                set("equal");
+              }}
+            >
+              <option value="group">Group expense</option>
+              <option value="personal">Private expense</option>
+              <option value="deposit">Contribution to shared funds</option>
+              {t.my_role === "owner" && <option value="withdrawal">Purchase from shared funds</option>}
+            </select>
+          </label>
           <div className="grid">
             <label>
               What for?
@@ -91,36 +183,43 @@ export function Expenses({ t }: { t: Data }) {
                 ))}
               </select>
             </label>
-            <label>
-              Paid by
-              <select name="paid_by" defaultValue={me.data.id}>
-                {t.members.map((m: Data) => (
-                  <option value={m.id} key={m.id}>
-                    {m.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </div>
-          <label>
-            Split
-            <select value={custom ? "custom" : "equal"} onChange={(e) => set(e.target.value === "custom")}>
-              <option value="equal">Equally between selected travellers</option>
-              <option value="custom">Custom amounts</option>
-            </select>
-          </label>
-          <div className="line">
-            {t.members.map((m: Data) => (
-              <label className="check" key={m.id}>
-                {custom ? (
-                  <input type="number" min="0" step=".01" name={m.id} placeholder="₹" />
-                ) : (
-                  <input type="checkbox" name="split" value={m.id} defaultChecked />
-                )}
-                {m.name}
+            {scope === "group" && (
+              <label>
+                Paid by
+                <select name="paid_by" defaultValue={me.data.id}>
+                  {t.members.map((m: Data) => (
+                    <option value={m.id} key={m.id}>
+                      {m.name}
+                    </option>
+                  ))}
+                </select>
               </label>
-            ))}
+            )}
           </div>
+          {scope === "group" && (
+            <>
+              <label>
+                Split
+                <select value={split} onChange={(e) => set(e.target.value)}>
+                  <option value="equal">Equally between selected travellers</option>
+                  <option value="custom">Custom amounts</option>
+                  <option value="percent">Percentages (total 100)</option>
+                </select>
+              </label>
+              <div className="line">
+                {t.members.map((m: Data) => (
+                  <label className="check" key={m.id}>
+                    {custom ? (
+                      <input type="number" min="0" step=".01" name={m.id} placeholder="₹" />
+                    ) : (
+                      <input type="checkbox" name="split" value={m.id} defaultChecked />
+                    )}
+                    {m.name}
+                  </label>
+                ))}
+              </div>
+            </>
+          )}
           <button disabled={busy}>Add expense</button>
         </form>
       )}
@@ -145,6 +244,22 @@ export function Expenses({ t }: { t: Data }) {
           {x.from_name} owes {x.to_name} {money(x.amount)}
           {x.from === me.data?.id && (
             <button
+              className="soft"
+              onClick={() => {
+                const pa = prompt(
+                  "Enter the verified UPI ID for " + x.to_name + ". Check the recipient in your payment app.",
+                );
+                if (pa && /^[a-z0-9._-]+@[a-z0-9.-]+$/i.test(pa))
+                  location.href =
+                    "upi://pay?" +
+                    new URLSearchParams({ pa, pn: x.to_name, am: Number(x.amount).toFixed(2), cu: "INR" });
+              }}
+            >
+              Open UPI
+            </button>
+          )}
+          {x.from === me.data?.id && (
+            <button
               disabled={busy}
               onClick={() =>
                 confirm("Record this repayment? No money will be transferred.") &&
@@ -161,6 +276,7 @@ export function Expenses({ t }: { t: Data }) {
         <div key={x.id} className="panel spread">
           <div>
             <b>
+              {x.scope && x.scope !== "group" ? x.scope + " | " : ""}
               {x.title} · {money(x.amount)}
             </b>
             <p>

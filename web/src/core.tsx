@@ -17,6 +17,7 @@ export function token() {
 }
 export function logout() {
   localStorage.removeItem("safar-token");
+  sessionStorage.removeItem("safar-plan-draft");
   client.clear();
   location.assign("/");
 }

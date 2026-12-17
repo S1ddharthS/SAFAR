@@ -1,0 +1,15 @@
+.travelToday {
+  background: var(--surface, Canvas);
+  color: var(--ink,CanvasText);
+  border:1px solid color-mix(in srgb,currentColor 15%,transparent);
+  border-inline-start:5px solid #ba500e;
+  padding:clamp(16px,3vw,30px);
+  border-radius:22px;
+  margin-block:12px;
+}
+.travelToday h2 {margin:0;line-height:1.12}
+.travelStats {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.travelStats div {font-size:.84rem;overflow-wrap:anywhere}
+.travelStats b {display:block;font-size:clamp(1rem,2vw,1.35rem);font-variant-numeric:tabular-nums}
+.travelToday .line {flex-wrap:wrap}
+.travelToday + details summary {cursor:pointer}

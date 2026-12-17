@@ -482,8 +482,10 @@ function Overview({ t }: { t: Data }) {
     </section>
   );
 }
+import { Travel, useUpdates } from "./Travel";
 const tabs = [
   ["", "Overview", LayoutDashboard],
+  ["today", "Dashboard", LayoutDashboard],
   ["plan", "Itinerary", Map],
   ["live", "Live journey", Route],
   ["people", "Travellers", Users],
@@ -502,6 +504,7 @@ export default function Trip() {
     q = useTripImages(id!),
     t = q.data,
     { run, busy } = useTask();
+  useUpdates(t?.my_role ? base(t) : "");
   if (!t)
     return (
       <main className="wrap">
@@ -526,6 +529,7 @@ export default function Trip() {
     ) : (
       <p>Waiting for the host to add a plan.</p>
     ),
+    today: <Travel t={t} />,
     people: <People t={t} />,
     live: <Journey t={t} />,
     chat: <Conversation t={t} />,

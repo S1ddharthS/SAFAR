@@ -6,7 +6,7 @@ import io
 from fastapi import APIRouter, Depends, HTTPException, Response, status
 from sqlalchemy.orm import Session
 
-from app import money
+from app import money, coordination
 from app.auth import current_user, membership, require_member
 from app.db import get_db
 from app.models import Expense, ExpenseShare, Trip, User
@@ -26,6 +26,7 @@ def _names(trip: Trip) -> dict[str, str]:
 def _out(e: Expense, names: dict[str, str]) -> dict:
     return {
         "id": e.id,
+        "scope": e.scope,
         "title": e.title,
         "amount": e.amount,
         "category": e.category,
@@ -38,27 +39,54 @@ def _out(e: Expense, names: dict[str, str]) -> dict:
 
 
 def _expenses(db: Session, trip_id: str) -> list[Expense]:
-    return db.query(Expense).filter(Expense.trip_id == trip_id).order_by(Expense.spent_at.desc()).all()
+    return db.query(Expense).filter(Expense.trip_id == trip_id, Expense.scope == "group").order_by(Expense.spent_at.desc()).all()
 
 
 @router.get("/trips/{trip_id}/expenses")
 def list_expenses(trip_id: str, user: User = Depends(current_user), db: Session = Depends(get_db)):
     trip = require_member(db, trip_id, user)
     names = _names(trip)
-    return {"categories": CATEGORIES, "items": [_out(e, names) for e in _expenses(db, trip_id)]}
+    rows = db.query(Expense).filter(Expense.trip_id == trip_id,
+            (Expense.scope != "personal") | (Expense.created_by == user.id)).order_by(Expense.spent_at.desc())
+    return {"categories": CATEGORIES, "items": [_out(e, names) for e in rows]}
 
 
 @router.post("/trips/{trip_id}/expenses", status_code=201)
 def add_expense(trip_id: str, body: ExpenseIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
     trip = require_member(db, trip_id, user)
+    key = f"{trip_id}:{user.id}:{body.request_id}" if body.request_id else None
+    from app.routers.live import _lock_journey
+    _lock_journey(db, trip)
+    if key:
+        previous = db.query(Expense).filter_by(request_key=key).first()
+        if previous:
+            return _out(previous, _names(trip))
     member_ids = [m.user_id for m in trip.members]
     paid_by = body.paid_by or user.id
     if paid_by not in member_ids:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Payer must be in the trip")
-    if body.shares:
+    if body.scope != "group":
+        paid_by = user.id
+        shares = {}
+        if body.scope == "withdrawal":
+            if user.id != trip.owner_id:
+                raise HTTPException(403, "Only the organiser can spend group funds")
+            if round(body.amount, 2) > _funds(db, trip_id):
+                raise HTTPException(409, "Insufficient shared funds")
+    elif body.percentages is not None:
+        pct = body.percentages
+        if (not pct or any(k not in member_ids or not 0 <= v <= 100 for k,v in pct.items())
+                or abs(sum(pct.values()) - 100) > 0.0001):
+            raise HTTPException(422, "Percentages must total 100")
+        cents = round(body.amount * 100)
+        parts = {uid: int(cents * share / 100) for uid, share in pct.items()}
+        for uid in sorted(pct, key=lambda u: parts[u] - cents * pct[u] / 100)[:cents-sum(parts.values())]:
+            parts[uid] += 1
+        shares = {uid: n/100 for uid,n in parts.items() if n}
+    elif body.shares:
         if any(uid not in member_ids for uid in body.shares):
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Everyone in the split must be in the trip")
-        if abs(sum(body.shares.values()) - body.amount) > 0.05:
+        if any(v < 0 or not 0 <= v <= body.amount for v in body.shares.values()) or round(sum(round(v, 2) for v in body.shares.values()), 2) != round(body.amount, 2):
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Custom shares must add up to the amount")
         shares = {uid: round(v, 2) for uid, v in body.shares.items() if v > 0}
     else:
@@ -67,6 +95,8 @@ def add_expense(trip_id: str, body: ExpenseIn, user: User = Depends(current_user
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Everyone in the split must be in the trip")
         shares = money.split_equal(body.amount, list(dict.fromkeys(between)))
     expense = Expense(
+        request_key=key,
+        scope=body.scope,
         trip_id=trip_id,
         paid_by=paid_by,
         amount=round(body.amount, 2),
@@ -89,6 +119,8 @@ def add_expense(trip_id: str, body: ExpenseIn, user: User = Depends(current_user
     )
     db.commit()
     db.refresh(expense)
+    if body.scope != "personal":
+        coordination.changed(trip_id)
     return _out(expense, names)
 
 
@@ -98,10 +130,22 @@ def delete_expense(expense_id: str, user: User = Depends(current_user), db: Sess
     if expense is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Expense not found")
     trip = require_member(db, expense.trip_id, user)
+    if expense.scope == "personal" and user.id != expense.created_by:
+        raise HTTPException(404, "Expense not found")
+    if expense.scope in ("deposit", "withdrawal"):
+        from app.routers.live import _lock_journey
+        _lock_journey(db, trip)
+        if expense.scope == "deposit" and _funds(db, trip.id) < expense.amount:
+            raise HTTPException(409, "This contribution is already in use")
     if user.id not in (expense.created_by, trip.owner_id):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Only whoever added it, or the host, can delete it")
     db.delete(expense)
     db.commit()
+
+
+def _funds(db, trip_id):
+    rows = db.query(Expense).filter(Expense.trip_id == trip_id, Expense.scope.in_(["deposit","withdrawal"]))
+    return round(sum(e.amount if e.scope == "deposit" else -e.amount for e in rows), 2)
 
 
 @router.get("/trips/{trip_id}/expenses/balances")
@@ -112,6 +156,7 @@ def get_balances(trip_id: str, user: User = Depends(current_user), db: Session =
     rows = [(e.paid_by, e.amount, {s.user_id: s.amount for s in e.shares}) for e in expenses]
     net = money.balances(rows)
     spent = [e for e in expenses if not e.is_settlement]
+    spent.extend(db.query(Expense).filter_by(trip_id=trip_id, scope="withdrawal").all())
     total = round(sum(e.amount for e in spent), 2)
     my_share = round(sum(s.amount for e in spent for s in e.shares if s.user_id == user.id), 2)
     by_category: dict[str, float] = {}
@@ -120,6 +165,9 @@ def get_balances(trip_id: str, user: User = Depends(current_user), db: Session =
     planned = ((trip.plan_json or {}).get("budget_breakdown") or {}).get("total") or trip.budget
     return {
         "total": total,
+        "wallet": _funds(db, trip_id),
+        "personal": round(sum(e.amount for e in db.query(Expense).filter_by(
+            trip_id=trip_id, scope="personal", created_by=user.id)), 2),
         "my_share": my_share,
         "planned_budget": planned,
         "by_category": by_category,

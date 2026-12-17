@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 
+import '../../core/travel_sync.dart';
 import '../../core/api.dart';
 import '../../core/data.dart';
 import '../../core/device.dart' show serverTime;
@@ -347,6 +348,9 @@ class _JourneyScreenState extends ConsumerState<JourneyScreen> {
   @override
   Widget build(BuildContext context) {
     final palette = context.safar;
+    ref.listen(updatesProvider(_id), (_, update) {
+      if (update.hasValue && !_busy) _load(quiet: true);
+    });
     final data = _data;
     if (data == null) {
       return Scaffold(
@@ -374,6 +378,8 @@ class _JourneyScreenState extends ConsumerState<JourneyScreen> {
             leading: const SafarBackButton(),
             title: Text('${data['title']}', maxLines: 1, overflow: TextOverflow.ellipsis),
             actions: [
+              IconButton(tooltip: 'Trip dashboard', icon: const Icon(Icons.dashboard_outlined),
+                  onPressed: () => context.push('/trip/$_id/today')),
               if (live)
                 Padding(
                   padding: EdgeInsets.only(right: data['is_owner'] == true ? 0 : 14),
@@ -588,7 +594,7 @@ class GroupCheckIns extends StatelessWidget {
   Widget build(BuildContext context) {
     final people = (data['travellers'] as List).cast<Json>();
     final following = data['following'] == true;
-    final host = data['is_owner'] == true;
+    final host = data['is_leader'] == true || data['leading'] == true;
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: SafarCard(
@@ -601,7 +607,7 @@ class GroupCheckIns extends StatelessWidget {
             const SizedBox(height: 4),
             Text(host
                 ? "Your stop updates move ${data['together_count']} of ${people.length} people, including you."
-                : following ? 'The host updates stops for you. Staying back?'
+                : following ? 'Your leader updates stops for you. Staying back?'
                 : 'Only your own updates move you.'),
             if (!host)
               OutlinedButton.icon(
@@ -621,7 +627,7 @@ class GroupCheckIns extends StatelessWidget {
                 title: Text(person['is_me'] == true ? 'You' : person['name']),
                 subtitle: Text([
                   if (person['independent'] == true) 'Separate',
-                  if (person['via_host'] == true) 'Via host',
+                  if (person['via_host'] == true) 'Via leader',
                   _report(person),
                 ].join(' - ')),
               ),

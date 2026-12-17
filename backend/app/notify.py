@@ -50,7 +50,8 @@ def notify_trip(
 ):
     notify(
         db,
-        [m.user_id for m in trip.members],
+        [m.user_id for m in trip.members if kind == "sos" or
+         not (trip.coordination or {}).get("quiet", {}).get(m.user_id)],
         kind,
         title,
         body,

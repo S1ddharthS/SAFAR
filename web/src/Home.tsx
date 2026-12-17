@@ -144,6 +144,7 @@ function Join() {
     </div>
   );
 }
+import { Today } from "./Today";
 export function Home() {
   const nav = useNavigate(),
     [slide, show] = useState(0),
@@ -166,6 +167,7 @@ export function Home() {
   }
   return (
     <>
+      {trips.data?.length ? <div className="wrap"><Today compact trip={active?.[0] ?? trips.data[0]}/></div> : null}
       <section className="hero" style={{ backgroundImage: "url(" + places[slide][2] + ")" }}>
         <div className="wrap heroInner">
           <div className="kicker">

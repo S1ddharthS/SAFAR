@@ -42,7 +42,23 @@ class User(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
 
+class TravelDocument(Base):
+    __tablename__ = "travel_documents"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    trip_id: Mapped[str] = mapped_column(ForeignKey("trips.id", ondelete="CASCADE"))
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    title: Mapped[str] = mapped_column(String(120))
+    mime: Mapped[str] = mapped_column(String(32))
+    shared: Mapped[bool] = mapped_column(Boolean, default=False)
+    reminder: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+    @property
+    def path(self):
+        return f"documents/{self.trip_id}/{self.id}"
+
+
 class Trip(Base):
+    coordination: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     __tablename__ = "trips"
 
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
@@ -391,6 +407,8 @@ class ChecklistItem(Base):
 
 
 class Expense(Base):
+    scope: Mapped[str] = mapped_column(String(16), default="group", server_default="group")
+    request_key: Mapped[str | None] = mapped_column(String(100), nullable=True, unique=True)
     __tablename__ = "expenses"
 
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)

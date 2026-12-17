@@ -9,6 +9,7 @@ from app.config import settings
 from app.auth import current_user, get_trip, membership, require_member, require_owner
 from app.db import get_db
 from app.models import (
+    TravelDocument,
     AlbumEdition,
     AlbumExport,
     AlbumJob,
@@ -191,6 +192,7 @@ def delete_trip(trip_id: str, user: User = Depends(current_user), db: Session = 
         for exp in db.query(AlbumExport).filter(AlbumExport.trip_id == trip_id)
         if exp.file_path
     )
+    files.extend(doc.path for doc in db.query(TravelDocument).filter_by(trip_id=trip.id))
     db.delete(trip)
     db.commit()
     storage.delete(files)

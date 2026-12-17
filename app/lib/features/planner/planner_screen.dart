@@ -7,6 +7,7 @@ import 'package:intl/intl.dart';
 
 import '../../core/api.dart';
 import '../../core/data.dart';
+import '../../core/session.dart';
 import '../../core/widgets.dart';
 import '../profile/profile_screen.dart' show kInterestOptions;
 import '../trip/invite_widgets.dart' show showInviteSheet;
@@ -21,6 +22,7 @@ class PlannerScreen extends ConsumerStatefulWidget {
 }
 
 class _PlannerScreenState extends ConsumerState<PlannerScreen> {
+  String _pace = 'Flexible';
   final _prompt = TextEditingController();
   final _budget = TextEditingController();
   int _days = 4;
@@ -34,6 +36,17 @@ class _PlannerScreenState extends ConsumerState<PlannerScreen> {
   String? _provider;
   int _messageIndex = 0;
   Timer? _ticker;
+
+  @override
+  void initState(){
+    super.initState();
+    final prefs=ref.read(prefsProvider);
+    final key="planner_draft_${ref.read(sessionProvider).userId}";
+    _prompt.text=prefs.getString(key)??'';
+    _prompt.addListener((){
+      if(_prompt.text.trim().isEmpty){prefs.remove(key);}else{prefs.setString(key,_prompt.text);}
+    });
+  }
 
   static const _examples = [
     '4 days in Kerala: backwaters, tea hills and seafood',
@@ -74,7 +87,7 @@ class _PlannerScreenState extends ConsumerState<PlannerScreen> {
     });
     try {
       final res = await ref.read(apiProvider).post('/ai/plan', data: {
-        'prompt': _prompt.text.trim(),
+        'prompt': _prompt.text.trim() + (_pace == 'Flexible' ? '' : '. Travel pace: $_pace'),
         'days': _days,
         'travellers': _travellers,
         if (int.tryParse(_budget.text.replaceAll(',', '')) != null) 'budget': int.parse(_budget.text.replaceAll(',', '')),
@@ -146,6 +159,11 @@ class _PlannerScreenState extends ConsumerState<PlannerScreen> {
             }),
           ),
           const SizedBox(height: 14),
+          Wrap(spacing: 6, children: [
+            for (final pace in ['Flexible','Relaxed','Balanced','Packed'])
+              ChoiceChip(label: Text(pace), selected: _pace == pace, onSelected: (_) => setState(() => _pace = pace)),
+          ]),
+          const SizedBox(height: 12),
           const SectionHeader(eyebrow: 'Step 2', title: 'Your trip in a sentence'),
           TextField(
             controller: _prompt,

@@ -5,7 +5,8 @@ from datetime import date, timedelta
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
-from app import ai, weather
+from app import ai, weather, live
+from app.routers.expenses import get_balances
 from app.auth import current_user, require_member
 from app.db import get_db
 from app.models import Trip, User
@@ -83,7 +84,15 @@ def ask_assistant(trip_id: str, body: AssistantIn, user: User = Depends(current_
         )
     except Exception:  # weather is optional context
         forecast = ""
+    progress = live.live_payload(db, trip, user.id)
+    balances = get_balances(trip_id, user, db)
+    current = next((s["name"] for s in progress["stops"] if s["my_status"] == "reached"), "unconfirmed")
+    pending = [s["name"] for s in progress["stops"] if s["my_status"] in ("", "on_way")]
     context = (
+        f"Day {progress['day']['day']}. Last reported stop: {current}. Remaining stops: {pending}. "
+        f"Group spend {balances['total']}, budget {trip.budget or balances['planned_budget']}, "
+        f"personal share {balances['my_share']}. Use these facts. Do not claim to know live traffic, "
+        "opening times, or bookings unless supplied. Suggest changes for approval only. "
         f"Trip '{trip.title}' to {trip.destination}. Dates: {trip.start_date or 'not fixed'} to {trip.end_date or ''}. "
         f"{len(trip.members)} traveller(s). Group interests: {', '.join(interests) or 'unknown'}. "
         f"The person asking is {user.name}. Weather: {forecast or 'not available'}."

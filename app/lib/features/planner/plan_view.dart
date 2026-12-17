@@ -62,11 +62,14 @@ class _PlanViewState extends State<PlanView> {
       Expanded(
         child: _tab == mapIndex
             ? body
-            : SingleChildScrollView(
+            : GestureDetector(onHorizontalDragEnd:(details){
+               final velocity=details.primaryVelocity??0;
+               if(velocity.abs()>300)setState(()=>_tab=(_tab+(velocity<0?1:-1)).clamp(0,mapIndex).toInt());
+              },child: SingleChildScrollView(
                 key: PageStorageKey(_tab),
                 padding: EdgeInsets.fromLTRB(18, 4, 18, widget.bottomPadding),
                 child: body,
-              ),
+              )),
       ),
     ]);
   }
@@ -390,7 +393,8 @@ class _ItemCard extends StatelessWidget {
 
 /// OpenStreetMap with a numbered pin per plan item, coloured by day.
 class PlanMap extends StatelessWidget {
-  const PlanMap({super.key, required this.days});
+  const PlanMap({super.key, required this.days, this.road});
+  final List<LatLng>? road;
   final List<Json> days;
 
   @override
@@ -398,7 +402,7 @@ class PlanMap extends StatelessWidget {
     final palette = context.safar;
     final markers = <Marker>[];
     final lines = <Polyline>[];
-    final points = <LatLng>[];
+    final points = <LatLng>[...?road];
     for (final day in days) {
       final color = palette.day(day['day'] as int? ?? 1);
       final dayPoints = <LatLng>[];
@@ -431,7 +435,7 @@ class PlanMap extends StatelessWidget {
         ));
       }
       if (dayPoints.length > 1) {
-        lines.add(Polyline(points: dayPoints, color: color.withValues(alpha: 0.7), strokeWidth: 3));
+        lines.add(Polyline(points: road??dayPoints, color: color.withValues(alpha: 0.7), strokeWidth: 3));
       }
     }
     if (points.isEmpty) {

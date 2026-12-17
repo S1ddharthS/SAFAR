@@ -23,6 +23,7 @@ from app.routers import (
     checklist,
     expenses,
     live,
+    travel,
     notifications,
     personal_albums,
     photos,
@@ -118,7 +119,7 @@ async def security_guard(request: Request, call_next):
             return JSONResponse({"detail": "HTTPS required"}, status_code=status.HTTP_403_FORBIDDEN)
 
     path = request.url.path
-    if path.startswith(("/auth/", "/album-links/", "/a/")) or path.endswith(("/photos", "/album/me/export")):
+    if path.startswith(("/auth/", "/album-links/", "/a/")) or path.endswith(("/photos", "/album/me/export", "/receipt", "/documents")):
         client_ip = request.client.host if request.client else "unknown"
         bucket_key = f"{client_ip}:{path.split('/')[1]}"
         if _rate_limited(bucket_key, settings.rate_limit_rpm):
@@ -144,6 +145,7 @@ for module in (
     safety,
     assistant,
     places,
+    travel,
     live,
 ):
     app.include_router(module.router)

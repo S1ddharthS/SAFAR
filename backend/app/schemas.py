@@ -107,6 +107,9 @@ class ChecklistPatch(BaseModel):
 
 
 class ExpenseIn(BaseModel):
+    scope: Literal["group", "personal", "deposit", "withdrawal"] = "group"
+    percentages: dict[str, float] | None = None
+    request_id: str | None = Field(default=None, pattern=r"^[a-zA-Z0-9_-]{8,34}$")
     title: str = Field(min_length=1, max_length=140)
     amount: float = Field(gt=0, le=10_000_000)
     category: str = Field(default="other", max_length=24)
@@ -179,8 +182,8 @@ class StopPatch(BaseModel):
 class InsertStopIn(BaseModel):
     after_index: int = Field(ge=-1, le=60)
     name: str = Field(min_length=1, max_length=200)
-    lat: float
-    lon: float
+    lat: float = Field(ge=-90, le=90)
+    lon: float = Field(ge=-180, le=180)
     group: str = Field(default="worth", pattern="^(worth|food|practical)$")
 
 

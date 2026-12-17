@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../features/trip/travel_screen.dart';
 import '../features/album/album_screen.dart';
 import '../features/album/personal_album_screen.dart';
 import '../features/auth/login_screen.dart';
@@ -117,6 +118,8 @@ final routerProvider = Provider<GoRouter>((ref) {
       full('/notifications', (_) => const NotificationsScreen()),
       full('/safety', (_) => const SafetyScreen()),
       full('/nearby', (_) => const NearbyScreen()),
+      full('/offline', (_) => const OfflineTrips()),
+      full('/trip/:id/today', (s) => TravelScreen(id: s.pathParameters['id']!)),
       full('/trip/:id', (s) => TripScreen(tripId: s.pathParameters['id']!)),
       full('/trip/:id/plan', (s) => TripPlanScreen(tripId: s.pathParameters['id']!)),
       full('/trip/:id/people', (s) => TripPeopleScreen(tripId: s.pathParameters['id']!)),

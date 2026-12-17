@@ -8,7 +8,7 @@ import json
 
 from sqlalchemy.orm import Session
 
-from app import policy, trip_state
+from app import coordination, policy, trip_state
 from app.models import ChecklistItem, Photo, StopVisit, Trip, utcnow
 from app.serializers import iso, media_url
 
@@ -85,7 +85,8 @@ def live_payload(db: Session, trip: Trip, user_id: str, day: int | None = None) 
     items = plan_day.get("items", [])
 
     visits = db.query(StopVisit).filter(StopVisit.trip_id == trip.id, StopVisit.day == day).all()
-    independent = {m.user_id for m in trip.members if m.independent and m.user_id != trip.owner_id}
+    independent = {m.user_id for m in trip.members if m.independent}
+    team, lead, party, controls = coordination.party(trip, user_id)
     members = {m.user_id: m.user.name for m in trip.members}
     visits = [v for v in visits if v.user_id in members]
     now = utcnow()
@@ -188,10 +189,12 @@ def live_payload(db: Session, trip: Trip, user_id: str, day: int | None = None) 
         "current_index": current,
         "next_index": next_index,
         "travellers": travellers,
-        "following": len(members) > 1 and user_id != trip.owner_id and user_id not in independent,
-        "leading": user_id == trip.owner_id and len(members) - len(independent) > 1,
-        "together_count": len(members) - len(independent),
-        "host_name": members.get(trip.owner_id, "Host"),
+        "following": user_id in party and not controls,
+        "leading": controls and len(party) > 1,
+        "is_leader": user_id == lead,
+        "team": team,
+        "together_count": len(party),
+        "host_name": members.get(lead, "Leader"),
         "group_done": sum(s["status"] in ("left", "skipped") for s in stops),
         "progress": {"done": done, "total": len(stops)},
         "day_complete": bool(stops) and done == len(stops),

@@ -5,7 +5,7 @@ import copy
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
-from app import live, pipelines, routing, worker
+from app import coordination, live, pipelines, routing, worker
 from app.auth import current_user, require_member
 from app.db import get_db
 from app.models import Photo, StopVisit, Trip, User, utcnow
@@ -49,6 +49,7 @@ def start_trip(trip_id: str, user: User = Depends(current_user), db: Session = D
         notify_trip(db, trip, "trip_started", f"🚀 {trip.title} has started",
                     "Open the journey to follow the plan place by place.", f"/trip/{trip.id}/live", user.id)
         db.commit()
+    coordination.changed(trip.id)
     return live.live_payload(db, trip, user.id)
 
 
@@ -100,6 +101,7 @@ def resume_trip(trip_id: str, user: User = Depends(current_user), db: Session = 
     worker.invalidate_stale_work(db, trip, mark_editions_stale=True)
     system_message(db, trip.id, f"▶️ {user.name} resumed the trip")
     db.commit()
+    coordination.changed(trip.id)
     return live.live_payload(db, trip, user.id)
 
 
@@ -147,14 +149,15 @@ def travel_mode(trip_id: str, day: int, mode: str, user: User = Depends(current_
         raise HTTPException(422, "Invalid travel mode or day")
     if live.trip_state.effective_status(trip) != "live":
         raise HTTPException(409, "This trip is not live")
-    if user.id == trip.owner_id:
-        raise HTTPException(403, "The host leads the group")
+    _, lead, _, _ = coordination.party(trip, user.id)
+    if user.id == lead and mode == "independent":
+        raise HTTPException(403, "The leader stays with the group")
     member = next(m for m in trip.members if m.user_id == user.id)
     if mode == "together" and member.independent:
         # Catch up to the host without rewriting completed personal visits.
         rows = db.query(StopVisit).filter_by(trip_id=trip.id, day=day).all()
         mine = {v.item_index: v for v in rows if v.user_id == user.id}
-        host = [v for v in rows if v.user_id == trip.owner_id and v.status]
+        host = [v for v in rows if v.user_id == lead and v.status]
         for source in host:
             target = mine.get(source.item_index)
             if source.status in ("reached", "on_way"):
@@ -170,6 +173,7 @@ def travel_mode(trip_id: str, day: int, mode: str, user: User = Depends(current_
             target.reached_at, target.left_at = source.reached_at, source.left_at
     member.independent = mode == "independent"
     db.commit()
+    coordination.changed(trip.id)
     return live.live_payload(db, trip, user.id, day)
 
 
@@ -199,12 +203,10 @@ def stop_action(
         if live.journey_version(items, visits, user.id) != body.journey_version:
             raise HTTPException(409, "Your journey changed. Check the latest stop before trying again.")
     name = str(item.get("name", ""))[:200]
-    independent = {m.user_id for m in trip.members if m.independent}
-    if user.id != trip.owner_id and user.id not in independent:
+    _, lead, party, controls = coordination.party(trip, user.id)
+    if not controls and user.id in party:
         raise HTTPException(409, "The host is moving the group. Choose Travel separately first.")
-    actors = {user.id}
-    if user.id == trip.owner_id:
-        actors.update(m.user_id for m in trip.members if not m.independent)
+    actors = party if controls and user.id in party else {user.id}
 
     # Apply every movement in the same locked transaction. Notes and ratings stay personal.
     rows = db.query(StopVisit).filter_by(trip_id=trip.id, day=day, item_index=index).all()
@@ -216,7 +218,7 @@ def stop_action(
     for uid in actors:
         visit = by_user.get(uid)
         if action == "undo":
-            if visit and (uid == user.id or visit.via_host):
+            if visit and (uid == user.id or visit.via_host or controls):
                 _clear_movement(visit, now)
             continue
         if visit is None:
@@ -236,10 +238,18 @@ def stop_action(
         elif action == "skip":
             visit.went_at = visit.reached_at = None
 
+    if len(actors) > 1 and action in ("leave", "reach") and any(
+        uid not in by_user or by_user[uid].updated_at == now for uid in actors
+    ):
+        from app.notify import notify
+        recipients = [uid for uid in actors if not (trip.coordination or {}).get("quiet", {}).get(uid)]
+        notify(db, recipients, "movement", ("Arrived at " if action == "reach" else "Leaving ") + name,
+               trip.title, trip.id, f"/trip/{trip.id}/live", actor_id=user.id)
     if first:
         who = "The group" if len(actors) > 1 else user.name
         system_message(db, trip.id, f"📍 {who} reached {name}")
     db.commit()
+    coordination.changed(trip.id)
     return live.live_payload(db, trip, user.id, day)
 
 
@@ -266,6 +276,7 @@ def rate_stop(
     if body.note is not None:
         visit.note = body.note.strip()
     db.commit()
+    coordination.changed(trip.id)
     return live.live_payload(db, trip, user.id, day)
 
 
@@ -322,6 +333,10 @@ def insert_stop(
     """Add a stop found on the way into today's plan, right after the place you left."""
     trip = require_member(db, trip_id, user)
     _lock_journey(db, trip)
+    if live.trip_state.effective_status(trip) == "ended":
+        raise HTTPException(409, "The trip has ended")
+    if user.id != trip.owner_id and not coordination.party(trip, user.id)[3]:
+        raise HTTPException(403, "Ask the group leader to add this stop")
     plan = copy.deepcopy(trip.plan_json or {})
     plan_day = next((d for d in plan.get("days", []) if d.get("day") == day), None)
     if plan_day is None:
@@ -347,11 +362,15 @@ def insert_stop(
     })
     trip.plan_json = plan
     # Progress and photos are stored by position, so move the later ones down one place.
-    for model, col, day_col in ((StopVisit, StopVisit.item_index, StopVisit.day), (Photo, Photo.stop_index, Photo.stop_day)):
-        db.query(model).filter(model.trip_id == trip.id, day_col == day, col >= at).update(
-            {col: col + 1}, synchronize_session=False
-        )
+    # Shift in descending order to avoid transient unique-key collisions.
+    for visit in db.query(StopVisit).filter(StopVisit.trip_id == trip.id, StopVisit.day == day,
+            StopVisit.item_index >= at).order_by(StopVisit.item_index.desc()).all():
+        visit.item_index += 1
+        db.flush()
+    db.query(Photo).filter(Photo.trip_id == trip.id, Photo.stop_day == day, Photo.stop_index >= at).update(
+        {Photo.stop_index: Photo.stop_index + 1}, synchronize_session=False)
     system_message(db, trip.id, f"➕ {user.name} added {body.name.strip()} to today's plan")
     db.commit()
+    coordination.changed(trip.id)
     background.add_task(pipelines.add_plan_images, trip.id)
     return live.live_payload(db, trip, user.id, day)

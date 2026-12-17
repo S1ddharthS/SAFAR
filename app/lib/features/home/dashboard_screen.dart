@@ -7,6 +7,7 @@ import '../../core/session.dart';
 import '../../core/theme_studio.dart';
 import '../../core/widgets.dart';
 import '../notifications/notifications_screen.dart';
+import '../trip/travel_screen.dart';
 import 'my_trips_screen.dart' show joinWithCode, splitTrips, tripIsOver;
 
 class DashboardScreen extends ConsumerWidget {
@@ -102,6 +103,9 @@ class DashboardScreen extends ConsumerWidget {
                 ),
               ]),
               const SizedBox(height: 18),
+              Align(alignment: Alignment.centerRight, child: TextButton.icon(
+                onPressed: () => context.push('/offline'), icon: const Icon(Icons.offline_pin_outlined),
+                label: const Text('Offline trips'))),
               if (incoming.isNotEmpty) ...[
                 SafarCard(
                   onTap: () => context.push('/trip/${incoming.first['trip_id']}/people'),
@@ -141,6 +145,7 @@ class DashboardScreen extends ConsumerWidget {
                   final others = list.where((t) => t['id'] != hero['id']).take(4).toList();
                   return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     _TripHero(trip: hero),
+                    TodayCard(id: hero['id'], compact: true),
                     const SizedBox(height: 16),
                     const _QuickActions(),
                     const SizedBox(height: 22),

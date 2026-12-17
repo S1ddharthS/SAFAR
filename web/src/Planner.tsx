@@ -27,7 +27,15 @@ function Fit({ points }: { points: LatLngTuple[] }) {
   }, [map, key]);
   return null;
 }
-export function MapView({ items, line = [] }: { items: Data[]; line?: LatLngTuple[] }) {
+export function MapView({
+  items,
+  line = [],
+  connect = true,
+}: {
+  connect?: boolean;
+  items: Data[];
+  line?: LatLngTuple[];
+}) {
   const places = items.filter((x) => Number.isFinite(x.lat) && Number.isFinite(x.lon) && (x.lat || x.lon)),
     coords: LatLngTuple[] = places.map((p) => [p.lat, p.lon]);
   const points = line.length ? line : coords;
@@ -39,7 +47,7 @@ export function MapView({ items, line = [] }: { items: Data[]; line?: LatLngTupl
         url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
         attribution="© OpenStreetMap contributors"
       />
-      <Polyline positions={points} color="#dc5721" dashArray={line.length ? undefined : "6 8"} />
+      {connect && <Polyline positions={points} color="#dc5721" dashArray={line.length ? undefined : "6 8"} />}
       {places.map((p, i) => (
         <Marker
           key={i}
@@ -253,7 +261,7 @@ export default function Planner() {
     const v = fields(e),
       options = visibility(v),
       request = {
-        prompt: v.prompt,
+        prompt: v.pace ? v.prompt + ". Travel pace: " + v.pace : v.prompt,
         start_date: v.start_date || null,
         days: +v.days,
         budget: +v.budget || null,
@@ -263,7 +271,7 @@ export default function Planner() {
       };
     run(
       async () => {
-        if (request.prompt.trim().length < 3) throw new Error("Enter a destination or describe your trip.");
+        if (v.prompt.trim().length < 3) throw new Error("Enter a destination or describe your trip.");
         if (request.travellers > options.max_members)
           throw new Error("Increase the group capacity to fit your travellers.");
         const { plan } = await post("/ai/plan", request);
@@ -282,7 +290,8 @@ export default function Planner() {
           What kind of trip are you imagining?
           <textarea
             name="prompt"
-            defaultValue={params.get("q") || ""}
+            defaultValue={params.get("q") || sessionStorage.getItem("safar-plan-draft") || ""}
+            onChange={(e) => sessionStorage.setItem("safar-plan-draft", e.target.value)}
             minLength={3}
             required
             maxLength={1500}
@@ -293,6 +302,15 @@ export default function Planner() {
           <label>
             Start date
             <input name="start_date" type="date" defaultValue={params.get("date") || ""} />
+          </label>
+          <label>
+            Travel pace
+            <select name="pace" defaultValue="">
+              <option value="">Flexible</option>
+              <option>Relaxed</option>
+              <option>Balanced</option>
+              <option>Packed</option>
+            </select>
           </label>
           <label>
             Days

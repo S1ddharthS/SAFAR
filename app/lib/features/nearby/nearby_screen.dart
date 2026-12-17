@@ -16,6 +16,11 @@ const nearbyKinds = <String, (String, IconData)>{
   'hospital': ('Hospital', Icons.local_hospital_outlined),
   'police': ('Police', Icons.local_police_outlined),
   'fuel': ('Fuel', Icons.local_gas_station_outlined),
+  'parking': ('Parking', Icons.local_parking),
+  'charging': ('EV charging', Icons.ev_station),
+  'shopping': ('Markets', Icons.storefront),
+  'stay': ('Stays', Icons.hotel),
+  'sights': ('Local sights', Icons.landscape),
   'toilets': ('Toilets', Icons.wc_outlined),
 };
 
@@ -41,6 +46,40 @@ class _NearbyScreenState extends ConsumerState<NearbyScreen> {
   void initState() {
     super.initState();
     _locate();
+  }
+
+  bool _adding = false;
+  Future<void> _insert(Json place) async {
+    if (_adding) return;
+    setState(() => _adding = true);
+    try {
+      final api = ref.read(apiProvider);
+      final id = widget.tripId!;
+      final d = await api.get('/trips/$id/live');
+      if (!mounted) return;
+      final day = d['day']['day'];
+      final ok = await showDialog<bool>(context: context, builder: (c) => AlertDialog(
+        title: Text("Add ${place['name']} to day $day for the group?"),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Add stop'))
+        ],
+      ));
+      if (ok != true || !mounted) return;
+      await api.post('/trips/$id/stops/$day/insert', data: {
+        'after_index': d['current_index'] ?? ((d['next_index'] ?? d['stops'].length) - 1),
+        'name': place['name'], 'lat': place['lat'], 'lon': place['lon'],
+        'group': ['food','cafe'].contains(place['kind']) ? 'food' : 'worth',
+      });
+      if (mounted) {
+        ref.invalidate(tripProvider(id));
+        toast(context,'Added to day $day');
+      }
+    } catch(e) {
+      if (mounted) toast(context,e.toString(),error:true);
+    } finally {
+      if (mounted) setState(() => _adding = false);
+    }
   }
 
   Future<void> _locate() async {
@@ -100,6 +139,7 @@ class _NearbyScreenState extends ConsumerState<NearbyScreen> {
   @override
   Widget build(BuildContext context) {
     final palette = context.safar;
+    final canInsert=widget.tripId != null && ref.watch(tripProvider(widget.tripId!)).valueOrNull?['my_role']=='owner';
     final places = _places ?? const <Json>[];
     return Scaffold(
       appBar: AppBar(
@@ -212,6 +252,8 @@ class _NearbyScreenState extends ConsumerState<NearbyScreen> {
                                     ),
                                   ]),
                                 ),
+                                if (canInsert)
+                                  IconButton(tooltip: 'Add to trip', onPressed: _adding ? null : () => _insert(p), icon: const Icon(Icons.add_location_alt_outlined)),
                                 if ('${p['phone'] ?? ''}'.isNotEmpty)
                                   IconButton(onPressed: () => openExternal('tel:${p['phone']}'), icon: const Icon(Icons.call_outlined, size: 20)),
                                 IconButton(

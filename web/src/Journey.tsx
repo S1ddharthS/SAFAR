@@ -198,24 +198,24 @@ export default function Journey({ t }: { t: Data }) {
           {d.together_count != null && (
             <>
               <strong>
-                {d.is_owner
+                {d.is_leader || d.leading
                   ? "You're leading"
                   : d.following
                     ? "Following " + d.host_name
                     : "Travelling separately"}
               </strong>
               <p>
-                {d.is_owner
+                {d.is_leader || d.leading
                   ? "Your stop updates move " +
                     d.together_count +
                     " of " +
                     d.travellers.length +
                     " people, including you."
                   : d.following
-                    ? "The host updates stops for you. Staying back?"
+                    ? "Your leader updates stops for you. Staying back?"
                     : "Only your own updates move you."}
               </p>
-              {!d.is_owner && (
+              {!d.is_leader && !d.leading && (
                 <button
                   className="soft"
                   disabled={busy}
@@ -236,7 +236,7 @@ export default function Journey({ t }: { t: Data }) {
             {d.travellers.map((m: Data) => (
               <p key={m.id}>
                 <strong>{m.is_me ? "You" : m.name}</strong> {m.independent && "Separate - "}
-                {m.via_host && "Via host - "}
+                {m.via_host && "Via leader - "}
                 {reportText(m)}
               </p>
             ))}
