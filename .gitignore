@@ -20,6 +20,10 @@ backend/*.db-wal
 backend/uploads/
 backend/models/
 
+# Generated artifacts / nested local clone (never commit)
+/SAFAR/
+/apps/mobile/
+
 # Flutter / Dart
 app/.dart_tool/
 app/build/
