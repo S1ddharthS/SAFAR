@@ -67,5 +67,5 @@ def roster(trip):
                         leader=leaders[teams[uid]] == uid, independent=m.independent,
                         coordinator=uid in state.get("deputies", []),
                         reaction=status.get("value") if status.get("until", "") > now.isoformat() else None,
-                        pin=pin if trip.status == "live" and pin and pin["until"] > now.isoformat() else None))
+                        pin={k:v for k,v in pin.items() if k!="stream"} if trip.status == "live" and pin and pin["until"] > now.isoformat() else None))
     return out

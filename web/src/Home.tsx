@@ -412,7 +412,7 @@ export function Trips({ explore = false }: { explore?: boolean }) {
         </form>
       ) : (
         <>
-          <Join />
+          {tab!=="Memories"&&<Join />}
           <div className="line">
             {["Upcoming", "Live", "Memories", "Hosting"].map((x) => (
               <button className={tab === x ? "" : "soft"} key={x} onClick={() => set(x)}>

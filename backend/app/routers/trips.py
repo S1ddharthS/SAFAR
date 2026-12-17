@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 
 from app import ai, pipelines, place_images
 from app.config import settings
+from app import trip_state
 from app.auth import current_user, get_trip, membership, require_member, require_owner
 from app.db import get_db
 from app.models import (
@@ -147,6 +148,8 @@ def update_trip(
     trip = require_owner(db, trip_id, user)
     data = body.model_dump(exclude_unset=True)
     plan = data.pop("plan", None)
+    if plan is not None:
+        trip_state.require_active(trip)
     kind = data.get("trip_type")
     if kind == "open":
         data["is_public"] = True
@@ -208,6 +211,7 @@ def plan_existing_trip(
 ):
     """Generate (or regenerate) a plan for a trip that already exists."""
     trip = require_member(db, trip_id, user)
+    trip_state.require_active(trip)
     days = body.days
     if days is None and trip.start_date and trip.end_date:
         days = (trip.end_date - trip.start_date).days + 1
@@ -238,6 +242,7 @@ def replan(
     db: Session = Depends(get_db),
 ):
     trip = require_member(db, trip_id, user)
+    trip_state.require_active(trip)
     if not trip.plan_json:
         raise HTTPException(status.HTTP_409_CONFLICT, "This trip has no plan yet")
     try:
@@ -334,6 +339,7 @@ def _invite_out(invite: Invite, trip: Trip) -> dict:
 
 def _current_invite(db: Session, trip: Trip, user: User, fresh: bool = False) -> Invite:
     """One shared code per trip, reused until it has less than a day left."""
+    trip_state.require_active(trip)
     if not fresh:
         invite = (
             db.query(Invite)
@@ -370,6 +376,7 @@ def _valid_invite(db: Session, code: str) -> Invite:
     invite = db.get(Invite, code.strip().upper())
     if invite is None or invite.expires_at < utcnow():
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Invite code is invalid or expired")
+    trip_state.require_active(invite.trip)
     return invite
 
 

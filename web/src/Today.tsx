@@ -106,12 +106,16 @@ export function Today({ trip: t, compact = false }: { trip: Data; compact?: bool
             <Link className="btn soft" to={b + "/photos"}>
               Photos
             </Link>
-            <Link className="btn soft" to={b + "/assistant"}>
-              Ask SAFAR
-            </Link>
-            <Link className="btn soft" to={"/nearby?trip=" + encodeURIComponent(t.id)}>
-              Nearby
-            </Link>
+            {!over && (
+              <>
+                <Link className="btn soft" to={b + "/assistant"}>
+                  Ask SAFAR
+                </Link>
+                <Link className="btn soft" to={"/nearby?trip=" + encodeURIComponent(t.id)}>
+                  Nearby
+                </Link>
+              </>
+            )}
             <button className="soft" onClick={() => downloadPlan(t)}>
               Save offline itinerary
             </button>

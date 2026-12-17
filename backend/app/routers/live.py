@@ -57,6 +57,7 @@ def start_trip(trip_id: str, user: User = Depends(current_user), db: Session = D
 def end_trip(trip_id: str, user: User = Depends(current_user), db: Session = Depends(get_db)):
     trip = require_member(db, trip_id, user)
     _host(trip, user)
+    _lock_journey(db, trip)
     if trip.status == "planned":
         raise HTTPException(status.HTTP_409_CONFLICT, "Only a trip that is on can be ended")
     if trip.status == "ended":
@@ -68,6 +69,7 @@ def end_trip(trip_id: str, user: User = Depends(current_user), db: Session = Dep
     days_left = max(0, len(live.plan_days(trip)) - live.today_day(trip))
     early = days_left > 0 or (trip.end_date is not None and live.local_today() < trip.end_date)
     trip.status, trip.ended_at = "ended", utcnow()
+    trip.coordination = {**(trip.coordination or {}), "pins": {}, "reactions": {}}
     trip.album_revision = (trip.album_revision or 1) + 1
     worker.queue_trip_editions(db, trip, reason="trip_ended")
     system_message(
@@ -85,6 +87,7 @@ def end_trip(trip_id: str, user: User = Depends(current_user), db: Session = Dep
         dedupe_prefix=f"trip_ended:{trip.id}:{trip.album_revision}",
     )
     db.commit()
+    coordination.changed(trip.id)
     worker.wake()
     return live.live_payload(db, trip, user.id)
 
@@ -208,11 +211,18 @@ def stop_action(
         raise HTTPException(409, "The host is moving the group. Choose Travel separately first.")
     actors = party if controls and user.id in party else {user.id}
 
+    _apply_movement(db, trip, user, day, index, action, name, actors, controls, utcnow())
+    db.commit()
+    coordination.changed(trip.id)
+    return live.live_payload(db, trip, user.id, day)
+
+
+
+def _apply_movement(db, trip, user, day, index, action, name, actors, controls, now, offline=False):
     # Apply every movement in the same locked transaction. Notes and ratings stay personal.
     rows = db.query(StopVisit).filter_by(trip_id=trip.id, day=day, item_index=index).all()
     by_user = {v.user_id: v for v in rows}
     first = action == "reach" and not any(v.reached_at for v in rows)
-    now = utcnow()
     if action in ("go", "reach"):
         _close_other_stops(db, trip.id, actors, day, index, now, user.id)
     for uid in actors:
@@ -238,19 +248,16 @@ def stop_action(
         elif action == "skip":
             visit.went_at = visit.reached_at = None
 
-    if len(actors) > 1 and action in ("leave", "reach") and any(
+    if not offline and len(actors) > 1 and action in ("leave", "reach") and any(
         uid not in by_user or by_user[uid].updated_at == now for uid in actors
     ):
         from app.notify import notify
         recipients = [uid for uid in actors if not (trip.coordination or {}).get("quiet", {}).get(uid)]
         notify(db, recipients, "movement", ("Arrived at " if action == "reach" else "Leaving ") + name,
                trip.title, trip.id, f"/trip/{trip.id}/live", actor_id=user.id)
-    if first:
+    if first and not offline:
         who = "The group" if len(actors) > 1 else user.name
         system_message(db, trip.id, f"📍 {who} reached {name}")
-    db.commit()
-    coordination.changed(trip.id)
-    return live.live_payload(db, trip, user.id, day)
 
 
 @router.patch("/trips/{trip_id}/stops/{day}/{index}")

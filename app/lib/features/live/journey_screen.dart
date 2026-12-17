@@ -1,7 +1,7 @@
 import 'dart:async';
-import 'dart:convert';
+import '../../core/offline_photos.dart';
 
-import 'package:dio/dio.dart';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -16,6 +16,7 @@ import '../../core/session.dart';
 import '../../core/widgets.dart';
 import '../trip/expenses_screen.dart' show AddExpenseSheet;
 import 'next_place_sheet.dart';
+import 'journey_tools.dart';
 import 'place_polaroid.dart';
 
 /// The live trip: today's plan as a trail of polaroids you follow place by place.
@@ -156,6 +157,10 @@ class _JourneyScreenState extends ConsumerState<JourneyScreen> {
   // ---------------------------------------------------------------- place actions
 
   Future<void> _photos(Json stop) async {
+    final day=_data!['day']['day'];
+    final title=_data!['title']??'Trip';
+    final cache=TravelCache(ref.read(sessionProvider));
+    final api=ref.read(apiProvider);
     final picker = ImagePicker();
     final source = await showSafarSheet<ImageSource>(
       context,
@@ -176,36 +181,37 @@ class _JourneyScreenState extends ConsumerState<JourneyScreen> {
       return;
     }
     if (files.isEmpty || !mounted) return;
-    toast(context, 'Uploading ${files.length} photo(s)…');
-    final form = FormData();
-    for (final f in files) {
-      form.files.add(MapEntry('files', MultipartFile.fromBytes(await f.readAsBytes(), filename: f.name)));
-    }
-    form.fields
-      ..add(MapEntry('stop_day', '${_data!['day']['day']}'))
-      ..add(MapEntry('stop_index', '${stop['index']}'))
-      ..add(MapEntry('meta', jsonEncode([for (final _ in files) {}])));
     try {
-      final res = await ref.read(apiProvider).upload('/trips/$_id/photos', form) as Map;
-      ref.invalidate(photosProvider(_id));
-      await _load(quiet: true);
-      if (mounted) toast(context, '📸 ${(res['uploaded'] as List).length} added to ${stop['name']}');
+      final ids=await cache.stagePhotos(_id,title,files,camera:source==ImageSource.camera,
+          stop:{'stop_day':day,'stop_index':stop['index'],'expected_stop':stop['name']});
+      if(mounted && ids.isNotEmpty) toast(context,'Saved on this phone · Trying upload');
+      final sent=await cache.sendPhotos(api,only:ids);
+      if(!mounted)return;
+      toast(context,photoSummary(files.length,ids.length,sent));
+      if(sent>0){
+        ref.invalidate(photosProvider(_id));
+        ref.invalidate(photoReviewProvider((tripId:_id,status:'pending')));
+        ref.invalidate(myGalleryProvider((tripId:_id,filter:'all')));
+        await _load(quiet:true);
+      }
     } catch (e) {
       if (mounted) toast(context, e.toString(), error: true);
     }
   }
 
-  Future<void> _expense(Json stop) async {
+  Future<void> _expense(Json stop,{bool scan=false}) async {
     final trip = await ref.read(tripProvider(_id).future);
     if (!mounted) return;
     final members = ((trip['members'] as List?) ?? const []).map((e) => Json.from(e as Map)).toList();
     final body = await showSafarSheet<Json>(
       context,
-      builder: (_) => AddExpenseSheet(members: members, me: ref.read(sessionProvider).userId, initialTitle: '${stop['name']}'),
+      builder: (_) => AddExpenseSheet(members: members, tripId:_id,owner:trip['my_role']=='owner',scanOnOpen:scan, me: ref.read(sessionProvider).userId, initialTitle: stop['name']??''),
     );
-    if (body == null) return;
+    if (body == null||!mounted) return;
     try {
-      await ref.read(apiProvider).post('/trips/$_id/expenses', data: body);
+      final sent=await TravelCache(ref.read(sessionProvider)).submit(ref.read(apiProvider),_id,body);
+      if(!mounted)return;
+      if(!sent){toast(context,'Expense queued. Check Offline trips.');return;}
       ref.invalidate(expensesProvider(_id));
       ref.invalidate(balancesProvider(_id));
       if (mounted) toast(context, '💸 Expense added');
@@ -378,6 +384,7 @@ class _JourneyScreenState extends ConsumerState<JourneyScreen> {
             leading: const SafarBackButton(),
             title: Text('${data['title']}', maxLines: 1, overflow: TextOverflow.ellipsis),
             actions: [
+              if(live)IconButton(tooltip:'Expenses',onPressed:()=>context.push('/trip/$_id/expenses'),icon:const Icon(Icons.account_balance_wallet_outlined)),
               IconButton(tooltip: 'Trip dashboard', icon: const Icon(Icons.dashboard_outlined),
                   onPressed: () => context.push('/trip/$_id/today')),
               if (live)
@@ -395,6 +402,13 @@ class _JourneyScreenState extends ConsumerState<JourneyScreen> {
           SliverPadding(
             padding: const EdgeInsets.fromLTRB(18, 4, 18, 40),
             sliver: SliverList.list(children: [
+              if(live) Wrap(spacing:8,children:[
+                FilledButton.tonalIcon(onPressed:()=>context.push('/trip/$_id/expenses'),icon:const Icon(Icons.account_balance_wallet_outlined),label:const Text('Expenses')),
+                OutlinedButton.icon(onPressed:()=>_expense({},scan:true),icon:const Icon(Icons.document_scanner_outlined),label:const Text('Scan bill')),
+                TextButton.icon(onPressed:()=>_expense({}),icon:const Icon(Icons.add),label:const Text('Add expense')),
+              ]),
+              if(live)JourneyTools(key:ValueKey(_id),data:data,api:ref.read(apiProvider),busy:_busy||_outOfSync,
+                arrive:(s)=>_act(s,'reach'),refresh:()=>_load(quiet:true)),
               _DayHeader(data: data, color: _color),
               const SizedBox(height: 12),
               if (total > 1)

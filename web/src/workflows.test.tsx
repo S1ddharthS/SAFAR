@@ -1,4 +1,7 @@
 // @vitest-environment jsdom
+import { JourneyTools, distance } from "./JourneyTools";
+import { EditPlan } from "./EditPlan";
+
 import { beforeEach, afterEach, expect, test, vi } from "vitest";
 import { render, screen, cleanup, waitFor, fireEvent, within } from "@testing-library/react";
 import { Cover, TripPreview } from "./Pictures";
@@ -285,11 +288,61 @@ test("followers see host updates without movement controls and can split off", a
 
 test("live home shows the current place, meetup and next stop", async () => {
   responses["/trips/1/dashboard"] = {
-    status:"live", day:{day:1}, stops, current_index:0, next_index:1, together_count:3,
-    progress:{done:0,total:2}, currency:"INR", spent:120, alerts:[], meetup:"Gate B",
+    status: "live",
+    day: { day: 1 },
+    stops,
+    current_index: 0,
+    next_index: 1,
+    together_count: 3,
+    progress: { done: 0, total: 2 },
+    currency: "INR",
+    spent: 120,
+    alerts: [],
+    meetup: "Gate B",
   };
-  mount(<Today trip={{...t,title:"Trip",status:"live"}} compact />);
+  mount(<Today trip={{ ...t, title: "Trip", status: "live" }} compact />);
   expect(await screen.findByText("Meet at Gate B")).toBeTruthy();
   expect(screen.getByText(/Next · Museum/)).toBeTruthy();
   expect(screen.getByText("Cafe")).toBeTruthy();
+});
+
+test("review multiple stops without changing the original plan", async () => {
+  const original = {
+    days: [1, 2].map((day) => ({
+      day,
+      items: [
+        { name: "Cafe", time: "09:00", duration_min: 30, est_cost: 10, area: "City", lat: 12, lon: 76 },
+      ],
+    })),
+  };
+  let updated: any;
+  const user = mount(<EditPlan plan={original} preview={(p) => (updated = p)} />);
+  await user.click(screen.getByText("Edit plan"));
+  const names = screen.getAllByLabelText("Place or activity");
+  fireEvent.change(names[0], { target: { value: "Beach" } });
+  fireEvent.change(names[1], { target: { value: "Museum" } });
+  await user.click(screen.getByText("Review changes"));
+  await user.click(await screen.findByText("Update preview"));
+  await waitFor(() => expect(updated.days[1].items[0].name).toBe("Museum"));
+  expect(updated.days[0].items[0].lat).toBeNull();
+  expect(original.days[0].items[0].name).toBe("Cafe");
+});
+
+test("completed trips have no edit button", () => {
+  mount(<EditPlan plan={plan} trip={{ ...t, status: "ended" }} />);
+  expect(screen.queryByText("Edit plan")).toBeNull();
+});
+
+test("demo arrival and traffic never post a real check-in", async () => {
+  const d = { day: { day: 1 }, today_day: 1, stops, next_index: 1, current_index: null, is_owner: true };
+  responses["/trips/1/days/1/traffic"] = { applied: false, message: "Demo only", changes: [] };
+  const user = mount(<JourneyTools b="/trips/1" d={d} busy={false} />);
+  await user.click(screen.getByText(/GPS & traffic/));
+  await user.click(screen.getByText("Demo arrival"));
+  expect(screen.getByText(/Arrival detected at Museum/)).toBeTruthy();
+  expect(sent).not.toHaveBeenCalled();
+  await user.click(screen.getByText("Demo delay +20 min"));
+  await screen.findByText("Demo only");
+  expect(sent).toHaveBeenCalledWith("/trips/1/days/1/traffic", { index: 1, demo: true });
+  expect(distance(10, 76, { lat: 10.0005, lon: 76 })).toBeLessThan(100);
 });

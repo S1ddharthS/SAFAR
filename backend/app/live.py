@@ -175,6 +175,7 @@ def live_payload(db: Session, trip: Trip, user_id: str, day: int | None = None) 
         "places_left_today": len(stops) - done,
         "days_left": max(0, len(days) - current_day),
         "is_owner": trip.owner_id == user_id,
+        "traffic_available": bool(trip_state.settings.tomtom_api_key),
         "today_day": current_day,
         "total_days": len(days),
         "day": {

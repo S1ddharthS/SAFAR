@@ -12,6 +12,7 @@ import '../../core/widgets.dart';
 import '../profile/profile_screen.dart' show kInterestOptions;
 import '../trip/invite_widgets.dart' show showInviteSheet;
 import 'plan_view.dart';
+import 'itinerary_editor.dart';
 import 'trip_type.dart';
 
 class PlannerScreen extends ConsumerStatefulWidget {
@@ -32,6 +33,7 @@ class _PlannerScreenState extends ConsumerState<PlannerScreen> {
   final Set<String> _interests = {};
 
   bool _loading = false;
+  bool _preferences=false;
   Map<String, dynamic>? _plan;
   String? _provider;
   int _messageIndex = 0;
@@ -95,7 +97,9 @@ class _PlannerScreenState extends ConsumerState<PlannerScreen> {
         'interests': _interests.toList(),
         'trip_type': _tripType,
       }) as Map;
+      if(!mounted)return;
       setState(() {
+        _preferences=false;
         _plan = Map<String, dynamic>.from(res['plan'] as Map);
         _provider = res['provider'] as String?;
       });
@@ -123,7 +127,7 @@ class _PlannerScreenState extends ConsumerState<PlannerScreen> {
         _prompt.clear();
       });
       context.push('/trip/${trip['id']}');
-      if (trip['trip_type'] == 'friends') {
+      if (trip['trip_type'] == 'friends' && trip['is_over']!=true) {
         await Future<void>.delayed(const Duration(milliseconds: 450));
         if (mounted) await showInviteSheet(context, '${trip['id']}');
       }
@@ -135,13 +139,14 @@ class _PlannerScreenState extends ConsumerState<PlannerScreen> {
   @override
   Widget build(BuildContext context) {
     if (_loading) return _loadingView();
-    if (_plan != null) return _planView();
+    if (_plan != null&&!_preferences) return _planView();
     final palette = context.safar;
     return Scaffold(
       backgroundColor: Colors.transparent,
       body: SafeArea(
         bottom: false,
         child: ListView(padding: const EdgeInsets.fromLTRB(18, 14, 18, 112), children: [
+          if(_plan!=null) OutlinedButton.icon(onPressed:()=>setState(()=>_preferences=false),icon:const Icon(Icons.undo),label:const Text('Return to existing plan')),
           Eyebrow('AI trip planner', color: palette.ember),
           const SizedBox(height: 8),
           Text('Where do you want to go?', style: context.texts.displaySmall),
@@ -301,7 +306,7 @@ class _PlannerScreenState extends ConsumerState<PlannerScreen> {
         appBar: AppBar(
           backgroundColor: Colors.transparent,
           title: const Text('Your trip plan'),
-          leading: IconButton(icon: const Icon(Icons.arrow_back), onPressed: () => setState(() => _plan = null)),
+          leading: IconButton(icon: const Icon(Icons.arrow_back), tooltip: "Edit preferences", onPressed: () => setState(() => _preferences = true)),
           actions: [
             if (_provider != null)
               Center(child: StatusChip('by $_provider', tone: ChipTone.jade, icon: Icons.auto_awesome)),
@@ -317,9 +322,12 @@ class _PlannerScreenState extends ConsumerState<PlannerScreen> {
               Expanded(
                 child: ThreeGlassButton(
                   expand: true,
-                  onPressed: () => setState(() => _plan = null),
+                  onPressed: () async {
+                    final updated=await Navigator.push<Json>(context,MaterialPageRoute(builder:(_)=>ItineraryEditor(plan:_plan!)));
+                    if(mounted&&updated!=null)setState(()=>_plan=updated);
+                  },
                   icon: Icons.edit_outlined,
-                  label: 'Edit request',
+                  label: 'Edit plan',
                 ),
               ),
               const SizedBox(width: 10),

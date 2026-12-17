@@ -107,7 +107,7 @@ class _MyTripsScreenState extends ConsumerState<MyTripsScreen> {
         backgroundColor: Colors.transparent,
         title: const Text('Trips'),
         actions: [
-          IconButton(
+          if(_filter!=_Filter.past) IconButton(
             tooltip: 'Join with code',
             onPressed: () => joinWithCode(context, ref),
             icon: const Icon(Icons.vpn_key_outlined),
@@ -147,7 +147,9 @@ class _MyTripsScreenState extends ConsumerState<MyTripsScreen> {
                   ],
                 ),
                 const SizedBox(height: 16),
-                if (shown.isEmpty)
+                if(shown.isEmpty&&_filter==_Filter.past)
+                  const SafarEmpty(icon:Icons.auto_stories_outlined,title:'No memories yet',message:'Completed trips appear here.')
+                else if (shown.isEmpty)
                   SafarEmpty(
                     icon: Icons.luggage_outlined,
                     title: list.isEmpty ? 'No trips yet' : 'Nothing here',
@@ -167,7 +169,7 @@ class _MyTripsScreenState extends ConsumerState<MyTripsScreen> {
                       child: TripRow(trip: t, onTap: () => context.push('/trip/${t['id']}')),
                     ),
                 const SizedBox(height: 8),
-                SafarActionTile(
+                if(_filter!=_Filter.past) SafarActionTile(
                   icon: Icons.vpn_key_outlined,
                   label: 'Have an invite code?',
                   caption: 'Join a friend\'s trip in one tap',

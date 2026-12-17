@@ -146,7 +146,8 @@ def my_join_requests(user: User = Depends(current_user), db: Session = Depends(g
         .order_by(JoinRequest.created_at.desc())
         .all()
     )
-    return {"sent": [join_request_out(r) for r in sent], "incoming": [join_request_out(r) for r in incoming]}
+    return {"sent": [join_request_out(r) for r in sent if r.status != "pending" or not trip_state.is_over(r.trip)],
+            "incoming": [join_request_out(r) for r in incoming if not trip_state.is_over(r.trip)]}
 
 
 def _decide(req_id: str, approve: bool, user: User, db: Session) -> dict:
@@ -154,6 +155,8 @@ def _decide(req_id: str, approve: bool, user: User, db: Session) -> dict:
     if req is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Request not found")
     trip = require_owner(db, req.trip_id, user)
+    if approve:
+        trip_state.require_active(trip)
     if req.status != "pending":
         raise HTTPException(status.HTTP_409_CONFLICT, f"Request already {req.status}")
     if approve:
@@ -260,6 +263,7 @@ def _invitation_out(db: Session, inv: TripInvitation, viewer_id: str) -> dict:
 @router.post("/trips/{trip_id}/invitations", status_code=201)
 def invite_traveller(trip_id: str, body: InvitationIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
     trip = require_member(db, trip_id, user)
+    trip_state.require_active(trip)
     target = db.get(User, body.user_id)
     if target is None or target.id == user.id:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Traveller not found")
@@ -291,7 +295,7 @@ def my_invitations(user: User = Depends(current_user), db: Session = Depends(get
         .limit(40)
         .all()
     )
-    return [_invitation_out(db, i, user.id) for i in rows]
+    return [_invitation_out(db, i, user.id) for i in rows if i.status != "pending" or not trip_state.is_over(i.trip)]
 
 
 def _answer(inv_id: str, accept: bool, user: User, db: Session) -> dict:
@@ -302,6 +306,7 @@ def _answer(inv_id: str, accept: bool, user: User, db: Session) -> dict:
         raise HTTPException(status.HTTP_409_CONFLICT, f"Invitation already {inv.status}")
     trip = inv.trip
     if accept:
+        trip_state.require_active(trip)
         if member_count(db, trip.id) >= trip.max_members:
             raise HTTPException(status.HTTP_409_CONFLICT, "This trip is full now")
         if membership(db, trip.id, user.id) is None:

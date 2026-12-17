@@ -24,6 +24,7 @@ from app.routers import (
     expenses,
     live,
     travel,
+    offline,
     notifications,
     personal_albums,
     photos,
@@ -146,6 +147,7 @@ for module in (
     assistant,
     places,
     travel,
+    offline,
     live,
 ):
     app.include_router(module.router)

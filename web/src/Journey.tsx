@@ -1,3 +1,4 @@
+import { JourneyTools } from "./JourneyTools";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import {
@@ -146,7 +147,12 @@ export default function Journey({ t }: { t: Data }) {
   return (
     <section className="stack">
       <div className="spread">
-        <h2>Live journey</h2>
+        <h2>{ended ? "Journey recap" : "Live journey"}</h2>
+        {live && (
+          <Link className="btn soft" to={b + "/expenses"}>
+            Expenses & scan receipt
+          </Link>
+        )}
         {d.is_owner && (!ended || d.can_resume) && (
           <button
             className={live ? "soft" : "primary"}
@@ -159,6 +165,7 @@ export default function Journey({ t }: { t: Data }) {
           </button>
         )}
       </div>
+      {live && <JourneyTools b={b} d={d} busy={busy} />}
       {!ended && !live && (
         <p>
           {!t.plan
@@ -275,7 +282,7 @@ export default function Journey({ t }: { t: Data }) {
               <h3>
                 {s.time} · {s.name}
               </h3>
-              <span className="tag">{status || "Upcoming"}</span>
+              <span className="tag">{status || (ended ? "Not visited" : "Upcoming")}</span>
             </div>
             <PlacePicture place={s} />
             <p>{s.description}</p>
@@ -306,7 +313,7 @@ export default function Journey({ t }: { t: Data }) {
             </small>
             <div className="line">
               <External url={maps(s)}>Map ↗</External>
-              {i > 0 && (
+              {!ended && i > 0 && (
                 <button className="soft" onClick={() => show({ from: d.stops[i - 1], to: s })}>
                   Route here
                 </button>
@@ -342,7 +349,9 @@ export default function Journey({ t }: { t: Data }) {
               )}
             </div>
             <details>
-              <summary>Photos, notes & reminders · {s.photo_count} photos</summary>
+              <summary>
+                {ended ? "Photos & notes" : "Photos, notes & reminders"} · {s.photo_count} photos
+              </summary>
               <div className="stack">
                 <UploadPhotos t={t} day={n} index={i} />
                 {visited && (
@@ -377,34 +386,38 @@ export default function Journey({ t }: { t: Data }) {
                     <button disabled={busy}>Save</button>
                   </form>
                 )}
-                {s.checklist.map((c: Data) => (
-                  <label className="check" key={c.id}>
-                    <input
-                      type="checkbox"
-                      checked={c.done}
-                      onChange={() => run(() => patch("/checklist/" + c.id, { done: !c.done }))}
-                    />
-                    {c.text}
-                  </label>
-                ))}
-                <form
-                  className="line"
-                  onSubmit={(e) => {
-                    const f = e.currentTarget,
-                      v = fields(e);
-                    run(async () => {
-                      await post(b + "/checklist", {
-                        ...v,
-                        stop_day: n,
-                        stop_name: s.name,
-                      });
-                      f.reset();
-                    });
-                  }}
-                >
-                  <input name="text" required placeholder="Remember to…" />
-                  <button disabled={busy}>Add reminder</button>
-                </form>
+                {!ended && (
+                  <>
+                    {s.checklist.map((c: Data) => (
+                      <label className="check" key={c.id}>
+                        <input
+                          type="checkbox"
+                          checked={c.done}
+                          onChange={() => run(() => patch("/checklist/" + c.id, { done: !c.done }))}
+                        />
+                        {c.text}
+                      </label>
+                    ))}
+                    <form
+                      className="line"
+                      onSubmit={(e) => {
+                        const f = e.currentTarget,
+                          v = fields(e);
+                        run(async () => {
+                          await post(b + "/checklist", {
+                            ...v,
+                            stop_day: n,
+                            stop_name: s.name,
+                          });
+                          f.reset();
+                        });
+                      }}
+                    >
+                      <input name="text" required placeholder="Remember to…" />
+                      <button disabled={busy}>Add reminder</button>
+                    </form>
+                  </>
+                )}
                 <Link className="link" to={b + "/expenses"}>
                   Record an expense →
                 </Link>
@@ -413,7 +426,7 @@ export default function Journey({ t }: { t: Data }) {
           </article>
         );
       })}
-      {route && (
+      {!ended && route && (
         <RouteDetails {...route} t={t} day={n} live={live && !d.following} close={() => show(undefined)} />
       )}
     </section>

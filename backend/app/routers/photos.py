@@ -143,12 +143,25 @@ async def upload_photos(
     meta: str | None = Form(default=None),
     stop_day: int | None = Form(default=None),
     stop_index: int | None = Form(default=None),
+    expected_stop: str | None = Form(default=None, max_length=300),
+    request_id: str | None = Form(default=None, pattern=r"^[A-Za-z0-9_-]{8,64}$"),
     user: User = Depends(current_user),
     db: Session = Depends(get_db),
 ):
     """Upload private photos. Newly uploaded items start `pending` until uploader review."""
     trip = require_member(db, trip_id, user)
+    # A queued upload may have committed even if the response never reached the phone.
+    photo_id = None
+    if request_id:
+        if len(files) != 1:
+            raise HTTPException(422, "Send one queued photo at a time")
+        photo_id = uuid.uuid5(uuid.NAMESPACE_URL, f"safar:photo:{trip.id}:{user.id}:{request_id}").hex
+        existing = db.get(Photo, photo_id)
+        if existing:
+            return _upload_result(db, trip, existing.batch_id, [existing] if not existing.deleted_at else [], [], replayed=True)
     stop = _plan_stop(trip, stop_day, stop_index)
+    if expected_stop is not None and (not stop or stop.get("name") != expected_stop):
+        raise HTTPException(409, "The stop changed. Choose upload without a stop in Offline trips.")
     if len(files) > 100:
         raise HTTPException(status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, "Upload at most 100 photos at a time")
     hints: list[dict] = []
@@ -192,7 +205,7 @@ async def upload_photos(
         except StorageError as exc:
             log.warning("Storage upload failed: %s", exc)
             storage.delete([original, display, thumb])
-            skipped.append({"file": name, "reason": "Could not save the photo right now. Try again."})
+            skipped.append({"file": name, "reason": "Could not save the photo right now. Try again.", "retryable": True})
             continue
 
         exif = geo.read_exif(data)
@@ -239,6 +252,17 @@ async def upload_photos(
             stop_index=stop_index if stop else None,
             place_name=str(stop.get("name", ""))[:160] if stop else "",
         )
+        if photo_id:
+            from app.routers.live import _lock_journey
+            _lock_journey(db, trip)
+            current = _plan_stop(trip, stop_day, stop_index)
+            existing = db.get(Photo, photo_id, populate_existing=True)
+            if existing or (expected_stop is not None and (not current or current.get("name") != expected_stop)):
+                storage.delete([original, display, thumb])
+                if existing:
+                    return _upload_result(db, trip, existing.batch_id, [existing] if not existing.deleted_at else [], [], replayed=True)
+                raise HTTPException(409, "The stop changed. Choose upload without a stop in Offline trips.")
+            photo.id = photo_id
         db.add(photo)
         db.flush()
         worker.enqueue_job(
@@ -257,8 +281,13 @@ async def upload_photos(
         db.refresh(photo)
     if saved:
         worker.wake()
+    return _upload_result(db, trip, batch_id, saved, skipped)
+
+
+def _upload_result(db, trip, batch_id, saved, skipped, replayed=False):
     members_by_id = _members_map(db, trip.id)
     return {
+        "replayed": replayed,
         "batch_id": batch_id,
         "uploaded": [photo_manage_out(p, [], members_by_id) for p in saved],
         "skipped": skipped,

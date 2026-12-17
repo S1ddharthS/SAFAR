@@ -290,23 +290,25 @@ function Documents({ d, b }: { d: Data; b: string }) {
             )}
           </div>
         ))}
-        <form onSubmit={upload} className="stack">
-          <label>
-            Booking name
-            <input name="title" required maxLength={120} />
-          </label>
-          <label>
-            Booking time (optional)
-            <input type="datetime-local" name="reminder" />
-          </label>
-          <input type="file" name="file" required accept=".pdf,.jpeg,.jpg,.png" />
-          <label className="check">
-            <input type="checkbox" name="shared" value="true" />
-            Share with all trip members
-          </label>
-          <small>Private by default · PDF, PNG or JPEG up to 10 MB</small>
-          <button disabled={busy}>Save document</button>
-        </form>
+        {d.status !== "ended" && (
+          <form onSubmit={upload} className="stack">
+            <label>
+              Booking name
+              <input name="title" required maxLength={120} />
+            </label>
+            <label>
+              Booking time (optional)
+              <input type="datetime-local" name="reminder" />
+            </label>
+            <input type="file" name="file" required accept=".pdf,.jpeg,.jpg,.png" />
+            <label className="check">
+              <input type="checkbox" name="shared" value="true" />
+              Share with all trip members
+            </label>
+            <small>Private by default · PDF, PNG or JPEG up to 10 MB</small>
+            <button disabled={busy}>Save document</button>
+          </form>
+        )}
       </div>
     </details>
   );
@@ -330,6 +332,13 @@ export function Travel({ t }: { t: Data }) {
     const value = prompt(title, initial);
     if (value !== null) update(action, value, target);
   }
+  if (d.status === "ended")
+    return (
+      <section className="stack">
+        <Today trip={t} />
+        {d.documents.length > 0 && <Documents d={d} b={b} />}
+      </section>
+    );
   const pins = d.members.filter((m: Data) => m.pin).map((m: Data) => ({ ...m.pin, name: m.name }));
   const me = d.members.find((m: Data) => d.travellers.find((x: Data) => x.is_me && x.id === m.id));
   return (
@@ -342,6 +351,28 @@ export function Travel({ t }: { t: Data }) {
           </button>
         ))}
       </div>
+      {d.stops.length > 0 && (
+        <button
+          className="soft"
+          disabled={busy}
+          onClick={() =>
+            run(
+              async () => {
+                const map = (await http.get(b + "/days/" + d.day.day + "/offline-map")).data;
+                const bytes = Uint8Array.from(atob(map.png), (c) => c.charCodeAt(0));
+                save(
+                  new Blob([bytes], { type: "image/png" }),
+                  "SAFAR-Day-" + d.day.day + "-" + map.covered + "-of-" + map.count + "-stops.png",
+                );
+              },
+              "Street map saved. Check coverage in the downloaded file.",
+              false,
+            )
+          }
+        >
+          Download Day {d.day.day} street maps
+        </button>
+      )}
       {w?.available && (
         <p>
           {w.label} · {w.tmin}–{w.tmax}°C · {w.rain_prob}% chance of rain
@@ -382,7 +413,10 @@ export function Travel({ t }: { t: Data }) {
               {[
                 m.independent ? "Separate" : "",
                 m.reaction,
-                m.pin ? "Position shared at " + new Date(m.pin.at).toLocaleTimeString() : "",
+                m.pin
+                  ? (m.pin.tracking ? "Live GPS · " : "Position shared at ") +
+                    new Date(m.pin.at).toLocaleTimeString()
+                  : "",
               ]
                 .filter(Boolean)
                 .join(" · ")}

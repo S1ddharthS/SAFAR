@@ -52,6 +52,7 @@ class Settings:
     require_https: bool = _bool("REQUIRE_HTTPS", environment == "production")
     rate_limit_rpm: int = int(os.getenv("RATE_LIMIT_RPM", "180"))
 
+    tomtom_api_key: str = os.getenv("TOMTOM_API_KEY", "").strip()
     gemini_api_key: str = os.getenv("GEMINI_API_KEY", "").strip()
     gemini_model: str = os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip()
 

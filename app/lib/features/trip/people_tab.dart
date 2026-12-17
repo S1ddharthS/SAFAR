@@ -37,6 +37,9 @@ class PeopleTab extends ConsumerWidget {
     final palette = context.safar;
     final isOwner = trip['my_role'] == 'owner';
     final members = ((trip['members'] as List?) ?? const []).map((e) => Json.from(e as Map)).toList();
+    if(trip['status']=='ended'||trip['is_over']==true)return ListView(children:[
+      for(final m in members)ListTile(title:Text(m['name']),subtitle:Text(m['role']=='owner'?'Host':'Traveller'))
+    ]);
     final matches = ref.watch(matchesProvider(_id));
     final requests = isOwner ? ref.watch(joinRequestsProvider(_id)) : null;
 

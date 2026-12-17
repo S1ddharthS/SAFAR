@@ -1107,7 +1107,7 @@ class TripCard extends StatelessWidget {
               left: 12,
               top: 12,
               child: Row(children: [
-                if (trip['is_public'] == true) const StatusChip('Open trip', tone: ChipTone.jade, icon: Icons.public),
+                if (trip['is_over']==true||trip['status']=='ended')const StatusChip('Completed',tone:ChipTone.jade) else if (trip['is_public'] == true) const StatusChip('Open trip', tone: ChipTone.jade, icon: Icons.public),
                 if (trip['my_role'] == 'owner') ...[
                   const SizedBox(width: 6),
                   const StatusChip('Host', tone: ChipTone.ember, icon: Icons.star_rounded),
@@ -1136,7 +1136,7 @@ class TripCard extends StatelessWidget {
                 child: Text('Hosted by ${host['name'] ?? ''}',
                     maxLines: 1, overflow: TextOverflow.ellipsis, style: context.texts.labelMedium?.copyWith(color: palette.ink)),
               ),
-              StatusChip('${trip['member_count']}/${trip['max_members']} going', icon: Icons.group_outlined),
+              StatusChip(trip['is_over']==true||trip['status']=='ended'?'${trip['member_count']} travellers':'${trip['member_count']}/${trip['max_members']} going', icon: Icons.group_outlined),
             ]),
             if (footer != null) ...[const SizedBox(height: 12), footer!],
           ]),

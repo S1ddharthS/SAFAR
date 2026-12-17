@@ -1,9 +1,12 @@
 """Authenticated travel dashboard, day changes and private booking files."""
 import asyncio
+import base64
+from app import travel_tools
 import copy
 import hashlib
 import json
 import re
+from urllib.parse import quote_plus
 from zoneinfo import ZoneInfo
 from app.config import settings
 from datetime import datetime, timedelta, timezone
@@ -76,6 +79,8 @@ def dashboard(trip_id: str, day: int | None = None, user: User = Depends(current
     trip = require_member(db, trip_id, user)
     state = trip.coordination or {}
     data = live.live_payload(db, trip, user.id, day)
+    if trip_state.is_over(trip):
+        data["status"] = "ended"
     members = coordination.roster(trip)
     if data["status"] != "live":
         for m in members:
@@ -109,7 +114,7 @@ def dashboard(trip_id: str, day: int | None = None, user: User = Depends(current
     if budget and total >= budget * .8:
         alerts.append(f"{round(100 * total / budget)}% of the trip budget spent")
     for doc in docs:
-        if doc.reminder and utcnow() <= doc.reminder <= utcnow() + timedelta(hours=24):
+        if data["status"] != "ended" and doc.reminder and utcnow() <= doc.reminder <= utcnow() + timedelta(hours=24):
             alerts.append(f"Upcoming booking: {doc.title}")
     previous = state.get("previous_schedule", {})
     return {**data, "title": trip.title, "can_undo":previous.get("day")==day and previous.get("revision")==revision(items), "members": members, "meetup": state.get("meetup"),
@@ -128,6 +133,9 @@ def dashboard(trip_id: str, day: int | None = None, user: User = Depends(current
 
 class Update(BaseModel):
     action: Literal["reaction", "leader", "deputy", "team", "meetup", "pin", "stop_pin", "quiet"]
+    tracking: bool = False
+    stream: str = Field(default="", max_length=64)
+    start: bool = False
     target: str = ""
     value: str = Field(default="", max_length=140)
     lat: float | None = Field(default=None, ge=-90, le=90)
@@ -139,6 +147,8 @@ def update(trip_id: str, body: Update, user: User = Depends(current_user), db: S
     trip = require_member(db, trip_id, user)
     _lock_journey(db, trip)
     state = copy.deepcopy(trip.coordination or {})
+    if body.action != "stop_pin":
+        trip_state.require_active(trip)
     action, value = body.action, body.value.strip()
     members = {m.user_id: m for m in trip.members}
     if action in {"leader", "deputy", "team", "meetup"} and user.id != trip.owner_id:
@@ -176,10 +186,18 @@ def update(trip_id: str, body: Update, user: User = Depends(current_user), db: S
     elif action == "pin":
         if trip_state.effective_status(trip) != "live" or body.lat is None or body.lon is None:
             raise HTTPException(422, "Share a position only during a live journey")
+        timestamp = utcnow()
+        if body.tracking:
+            old = state.get("pins", {}).get(user.id, {})
+            if not body.stream or (not body.start and (old.get("stream") != body.stream or old.get("until","") < timestamp.isoformat())):
+                raise HTTPException(409, "Location sharing stopped. Switch it on again to restart.")
         state.setdefault("pins", {})[user.id] = {"lat": body.lat, "lon": body.lon,
-            "until": (utcnow()+timedelta(minutes=15)).isoformat(), "at": utcnow().isoformat()+"Z"}
+            "until": (timestamp+timedelta(seconds=75 if body.tracking else 900)).isoformat(),
+            "tracking": body.tracking, "stream": body.stream if body.tracking else "", "at": timestamp.isoformat()+"Z"}
     elif action == "stop_pin":
-        state.setdefault("pins", {}).pop(user.id, None)
+        pins = state.setdefault("pins", {})
+        if not body.tracking or (body.stream and pins.get(user.id, {}).get("stream") == body.stream):
+            pins.pop(user.id, None)
     state["pins"] = {k:v for k,v in state.get("pins", {}).items() if k in members and v["until"] > utcnow().isoformat()}
     trip.coordination = state
     db.commit()
@@ -203,7 +221,7 @@ def schedule(trip_id: str, day: int, body: Edit, background: BackgroundTasks, us
     _lock_journey(db, trip)
     plan = copy.deepcopy(trip.plan_json or {})
     d = next((x for x in plan.get("days", []) if x["day"] == day), None)
-    if not d or trip_state.effective_status(trip) == "ended":
+    if not d or trip_state.is_over(trip):
         raise HTTPException(409, "Choose an upcoming or live day")
     items = d["items"]
     if revision(items) != body.version:
@@ -366,6 +384,7 @@ def receipt(trip_id: str, file: UploadFile = File(...), consent: bool = Form(Fal
 @router.post("/days/{day}/alternative")
 def alternative(trip_id: str, day: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
     trip = require_owner(db, trip_id, user)
+    trip_state.require_active(trip)
     current = next((d for d in live.plan_days(trip) if d.get("day") == day), None)
     if not current:
         raise HTTPException(404, "Day not found")
@@ -378,3 +397,160 @@ def alternative(trip_id: str, day: int, user: User = Depends(current_user), db: 
     if len(option.items) != len(clean):
         raise HTTPException(422, "The alternative did not match the schedule. Try again.")
     return {"items":option.model_dump()["items"], "provider":provider}
+
+
+class StopEdit(BaseModel):
+    day: int = Field(ge=1)
+    index: int = Field(ge=0)
+    name: str = Field(min_length=1, max_length=200)
+    area: str = Field(max_length=200)
+    time: str = Field(pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+    duration_min: int = Field(ge=1, le=1440)
+    est_cost: int = Field(ge=0, le=100000000)
+    description: str = Field(max_length=4000)
+    tip: str = Field(max_length=2000)
+    lat: float | None = Field(default=None, ge=-90, le=90)
+    lon: float | None = Field(default=None, ge=-180, le=180)
+
+
+class ItineraryEdit(BaseModel):
+    version: str
+    edits: list[StopEdit] = Field(min_length=1, max_length=500)
+
+
+@router.patch("/itinerary")
+def edit_itinerary(trip_id: str, body: ItineraryEdit, background: BackgroundTasks,
+                   user: User = Depends(current_user), db: Session = Depends(get_db)):
+    trip = require_owner(db, trip_id, user)
+    _lock_journey(db, trip)
+    trip_state.require_active(trip)
+    plan = copy.deepcopy(trip.plan_json)
+    if not plan or trip_state.plan_version(plan) != body.version:
+        raise HTTPException(409, "The itinerary changed. Reopen the editor to load the latest plan.")
+    days = {d["day"]: d["items"] for d in plan["days"]}
+    seen = set()
+    refresh = False
+    for edit in body.edits:
+        key = (edit.day, edit.index)
+        if key in seen or edit.index >= len(days.get(edit.day, [])):
+            raise HTTPException(422, "Invalid or duplicate stop")
+        seen.add(key)
+        item = days[edit.day][edit.index]
+        if (item.get("fixed") or db.query(StopVisit).filter_by(
+                trip_id=trip_id, day=edit.day, item_index=edit.index).first()
+                or db.query(Photo).filter_by(trip_id=trip_id, stop_day=edit.day, stop_index=edit.index).first()):
+            raise HTTPException(409, f"{item['name']} is locked or already has activity")
+        if not edit.name.strip() or (edit.lat is None) != (edit.lon is None):
+            raise HTTPException(422, "Enter a place name and either both coordinates or neither")
+        moved = (edit.name.strip(), edit.area.strip()) != (item.get("name"), item.get("area", ""))
+        coords = (edit.lat, edit.lon) != (item.get("lat"), item.get("lon"))
+        if moved or coords:
+            refresh = True
+            for k in list(item):
+                if k.startswith("image") or k == "geo_verified":
+                    item.pop(k)
+            if moved and not coords:
+                edit.lat = edit.lon = None
+            if edit.lat is not None:
+                item["geo_verified"] = True
+            query = f"{edit.lat},{edit.lon}" if edit.lat is not None else f"{edit.name.strip()}, {edit.area.strip()}"
+            item["maps_url"] = "https://www.google.com/maps/search/?api=1&query=" + quote_plus(query)
+        item.update(edit.model_dump(exclude={"day", "index"}))
+        item.update(name=edit.name.strip(), area=edit.area.strip())
+    for day, index in seen:
+        items = days[day]
+        for j in (index-1, index):
+            if 0 <= j < len(items)-1 and items[j].get("time") and items[j+1].get("time"):
+                if items[j]["time"] > items[j+1]["time"]:
+                    raise HTTPException(422, f"Check the order of times on day {day}")
+    trip.plan_json = plan
+    notify_trip(db, trip, "schedule", "Itinerary updated", trip.title, actor_id=user.id)
+    db.commit()
+    coordination.changed(trip_id)
+    if refresh:
+        background.add_task(pipelines.verify_plan_locations, trip_id)
+    return {"updated": len(seen)}
+
+
+@router.get("/days/{day}/offline-map")
+def day_map(trip_id: str, day: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    trip = require_member(db, trip_id, user)
+    items = next((d["items"] for d in live.plan_days(trip) if d.get("day")==day), [])
+    db.rollback()
+    result = travel_tools.offline_map(items, day)
+    if not result:
+        raise HTTPException(422, "Choose a day with 1 to 24 mapped stops.")
+    png, covered, _ = result
+    if not covered:
+        raise HTTPException(503, "No street data available. Try downloading the map again later.")
+    return {"png":base64.b64encode(png).decode(), "covered":covered, "count":len(items)}
+
+
+class TrafficCheck(BaseModel):
+    index: int = Field(ge=0)
+    demo: bool = False
+
+
+@router.post("/days/{day}/traffic")
+def adjust_traffic(trip_id: str, day: int, body: TrafficCheck,
+                   user: User = Depends(current_user), db: Session = Depends(get_db)):
+    trip = require_owner(db, trip_id, user)
+    i = body.index
+    def check():
+        if trip_state.effective_status(trip) != "live":
+            raise HTTPException(409, "Traffic checks require a live trip")
+        items = next((d["items"] for d in live.plan_days(trip) if d.get("day")==day), [])
+        if not 0 <= i < len(items):
+            raise HTTPException(422, "No next stop")
+        return items
+
+    items = check()
+    if body.demo:
+        changes, warning = travel_tools.shift(items, i, 20, set())
+        return {"applied":False, "changes":changes, "message":warning or "Demo · 20 min delay. No changes saved."}
+    if not settings.tomtom_api_key:
+        raise HTTPException(503, "Live traffic needs TOMTOM_API_KEY on the server. Use the demo instead.")
+    def current_leg():
+        d = live.live_payload(db, trip, user.id, day)
+        if (d["today_day"]!=day or d["next_index"]!=i or i==0 or d["current_index"] is not None
+                or d["stops"][i-1]["my_status"]!="left"):
+            raise HTTPException(409, "Check traffic after leaving the previous stop today.")
+        return f"{day}:{i}:{d['stops'][i-1]['left_at']}"
+
+    key = current_leg()
+    if (trip.coordination or {}).get("traffic_leg")==key:
+        return {"applied":False, "message":"Already adjusted for this departure."}
+    version = revision(items)
+    a,b = travel_tools.point(items[i-1]), travel_tools.point(items[i])
+    if not a or not b:
+        raise HTTPException(422, "Both places need coordinates for traffic.")
+    db.rollback()
+    result = travel_tools.traffic(a,b)
+    if result is None:
+        raise HTTPException(503, "Traffic unavailable. Schedule unchanged.")
+    _lock_journey(db, trip)
+    require_owner(db, trip_id, user)
+    items = check()
+    if current_leg()!=key or revision(items)!=version:
+        raise HTTPException(409, "Journey changed. Schedule left untouched.")
+    state = copy.deepcopy(trip.coordination or {})
+    if state.get("traffic_leg")==key:
+        return {"applied":False, "message":"Already adjusted for this departure."}
+    delay, duration = result
+    protected = {v.item_index for v in db.query(StopVisit).filter_by(trip_id=trip_id, day=day)
+                 if v.status in ("reached","skipped","left")}
+    changes, message = travel_tools.traffic_shift(items, i, delay, duration, protected)
+    if changes:
+        plan = copy.deepcopy(trip.plan_json)
+        edited = next(d["items"] for d in plan["days"] if d["day"]==day)
+        for change in changes:
+            edited[change["index"]]["time"] = change["time"]
+        state["previous_schedule"] = {"day":day,"revision":revision(edited),"items":items}
+        state["traffic_leg"] = key
+        trip.coordination, trip.plan_json = state, plan
+        message = f"Traffic · {len(changes)} stops updated. Next arrival {changes[0]['time']}."
+        notify_trip(db, trip, "schedule", message, trip.title, actor_id=user.id)
+        db.commit()
+        coordination.changed(trip_id)
+    return {"applied":bool(changes),"message":message,"changes":changes,
+            "delay":delay,"minutes":duration}

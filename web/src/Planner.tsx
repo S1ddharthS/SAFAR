@@ -1,3 +1,4 @@
+import { EditPlan } from "./EditPlan";
 import { DayPicture, PlacePicture } from "./Pictures";
 import { useState, useEffect } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
@@ -96,7 +97,7 @@ export function Plan({ plan: p, trip: t }: { plan: Data; trip?: Data }) {
     { busy, run } = useTask();
   const d = p.days?.[index] || p.days?.[0],
     items = d?.items || [],
-    q = useData<Data[]>(t?.my_role ? base(t) + "/weather" : ""),
+    q = useData<Data[]>(t?.my_role && !t.is_over && t.status !== "ended" ? base(t) + "/weather" : ""),
     w = q.data?.find((x) => x.day === d?.day);
   return (
     <div className="stack">
@@ -142,7 +143,7 @@ export function Plan({ plan: p, trip: t }: { plan: Data; trip?: Data }) {
             {d.title} · {d.base}
           </h3>
           <small>{d.date}</small>
-          {t?.my_role && (
+          {t?.my_role && !t.is_over && t.status !== "ended" && (
             <div className="line">
               {w?.available
                 ? w.label + " · " + w.tmin + "–" + w.tmax + "°C · " + w.rain_prob + "% rain"
@@ -165,7 +166,7 @@ export function Plan({ plan: p, trip: t }: { plan: Data; trip?: Data }) {
               </button>
             </div>
           )}
-          {t && backup && (
+          {t && !t.is_over && t.status !== "ended" && backup && (
             <div className="panel stack">
               <h3>{backup.title}</h3>
               <Items items={backup.items} />
@@ -255,6 +256,8 @@ export default function Planner() {
   const [params] = useSearchParams(),
     nav = useNavigate(),
     { run, busy } = useTask(),
+    [preferences, showPreferences] = useState(false),
+    [editing, setEditing] = useState(false),
     [result, set] = useState<Data>(),
     me = useData("/me");
   function generate(e: Form) {
@@ -276,6 +279,7 @@ export default function Planner() {
           throw new Error("Increase the group capacity to fit your travellers.");
         const { plan } = await post("/ai/plan", request);
         set({ plan, request, options });
+        showPreferences(false);
         window.scrollTo(0, 0);
       },
       "",
@@ -285,7 +289,7 @@ export default function Planner() {
   return (
     <main className="wrap stack">
       <h1>Plan with AI</h1>
-      <form className="panel stack" hidden={!!result} onSubmit={generate}>
+      <form className="panel stack" hidden={!!result && !preferences} onSubmit={generate}>
         <label>
           What kind of trip are you imagining?
           <textarea
@@ -354,39 +358,47 @@ export default function Planner() {
           {busy ? "Building your itinerary…" : "Generate itinerary"}
         </button>
       </form>
-      {result && (
+      {result && preferences && (
+        <button className="soft" onClick={() => showPreferences(false)}>
+          Return to existing plan
+        </button>
+      )}
+      {result && !preferences && (
         <>
-          <div className="line">
-            <button className="soft" onClick={() => set(undefined)}>
-              Edit preferences
-            </button>
-            <button
-              className="primary"
-              disabled={busy}
-              onClick={() =>
-                run(async () => {
-                  const { plan: p, request: r, options: o } = result;
-                  const start =
-                    r.start_date || (/^\d{4}-\d\d-\d\d$/.test(p.days?.[0]?.date) ? p.days[0].date : null);
-                  const t = await post("/trips", {
-                    ...o,
-                    title: p.title || p.destination,
-                    destination: p.destination || p.region || r.prompt.slice(0, 140),
-                    start_date: start,
-                    end_date: endDate(start, p.days.length),
-                    travellers: r.travellers,
-                    budget: r.budget || p.budget_breakdown?.total,
-                    interests: r.interests,
-                    plan: p,
-                  });
-                  nav(base(t));
-                }, "Trip saved")
-              }
-            >
-              Save trip
-            </button>
-          </div>
-          <Plan plan={result.plan} />
+          <EditPlan plan={result.plan} onEditing={setEditing} preview={(plan) => set({ ...result, plan })} />
+          {!editing && (
+            <div className="line">
+              <button className="soft" onClick={() => showPreferences(true)}>
+                Edit preferences
+              </button>
+              <button
+                className="primary"
+                disabled={busy}
+                onClick={() =>
+                  run(async () => {
+                    const { plan: p, request: r, options: o } = result;
+                    const start =
+                      r.start_date || (/^\d{4}-\d\d-\d\d$/.test(p.days?.[0]?.date) ? p.days[0].date : null);
+                    const t = await post("/trips", {
+                      ...o,
+                      title: p.title || p.destination,
+                      destination: p.destination || p.region || r.prompt.slice(0, 140),
+                      start_date: start,
+                      end_date: endDate(start, p.days.length),
+                      travellers: r.travellers,
+                      budget: r.budget || p.budget_breakdown?.total,
+                      interests: r.interests,
+                      plan: p,
+                    });
+                    nav(base(t));
+                  }, "Trip saved")
+                }
+              >
+                Save trip
+              </button>
+            </div>
+          )}
+          {!editing && <Plan plan={result.plan} />}
         </>
       )}
     </main>

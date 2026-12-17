@@ -114,6 +114,13 @@ def trip_detail(db: Session, trip: Trip, viewer_id: str) -> dict:
     is_member = data.get("my_role") is not None
     # Non-members of a public trip can preview the plan, but not photos.
     data["plan"] = trip.plan_json if (is_member or trip.is_public) else None
+    if data.get("my_role") == "owner" and trip.plan_json and not data["is_over"]:
+        from app.models import StopVisit
+        from app.trip_state import plan_version
+        data["plan_version"] = plan_version(trip.plan_json)
+        visits = db.query(StopVisit.day, StopVisit.item_index).filter_by(trip_id=trip.id)
+        photos = db.query(Photo.stop_day, Photo.stop_index).filter_by(trip_id=trip.id)
+        data["protected_stops"] = sorted({f"{d}:{i}" for d, i in visits.union(photos) if i is not None})
     data["members"] = [
         {**user_public(m.user), "role": m.role, "joined_at": m.joined_at.isoformat()}
         for m in sorted(trip.members, key=lambda m: (m.role != "owner", m.joined_at))

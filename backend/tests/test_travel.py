@@ -122,3 +122,156 @@ def test_receipt_requires_consent(client,make_user,monkeypatch):
     assert client.post(p+"/receipt",files=files,headers=a["headers"]).status_code==422
     result=client.post(p+"/receipt",files=files,data={"consent":"true"},headers=a["headers"])
     assert result.json()["amount"]==170
+
+
+def test_edit_itinerary_and_close_invites(client,make_user):
+    p,a,b,_=setup_trip(client,make_user)
+    h=a["headers"]
+    trip=client.get(p,headers=h).json()
+    edits=[dict(d["items"][0],day=d["day"],index=0,tip="Bring water",est_cost=45)
+           for d in trip["plan"]["days"][:2]]
+    edits[0]["name"]="New cafe"
+    body={"version":trip["plan_version"],"edits":edits}
+    assert client.patch(p+"/itinerary",json=body,headers=b["headers"]).status_code==403
+    client.patch(p+"/itinerary",json=body,headers=h).raise_for_status()
+    assert client.patch(p+"/itinerary",json=body,headers=h).status_code==409
+    saved=client.get(p,headers=h).json()
+    assert all(d["items"][0]["tip"]=="Bring water" for d in saved["plan"]["days"][:2])
+    assert "New+cafe" in saved["plan"]["days"][0]["items"][0]["maps_url"]
+    body.update(version=saved["plan_version"])
+    code=client.post(p+"/invites",headers=h).json()["code"]
+    client.post(p+"/start",headers=h).raise_for_status()
+    client.post(p+"/stops/1/0/reach",headers=h).raise_for_status()
+    assert "1:0" in client.get(p,headers=h).json()["protected_stops"]
+    assert client.patch(p+"/itinerary",json=body,headers=h).status_code==409
+    client.post(p+"/end",headers=h).raise_for_status()
+    assert client.post(p+"/invites",headers=h).status_code==409
+    assert client.get(p+"/invite",headers=h).status_code==409
+    assert client.post("/invites/"+code+"/accept",headers=make_user("Late")["headers"]).status_code==409
+    assert client.post(p+"/coordination",json={"action":"meetup","value":"Here"},headers=h).status_code==409
+    assert client.get(p+"/expenses/balances",headers=h).status_code==200
+
+
+def test_ended_trip_hides_pending_invitations_and_requests(client, make_user):
+    path, host, _, _ = setup_trip(client, make_user)
+    guest = make_user("Guest")
+    h, g = host["headers"], guest["headers"]
+    client.patch(path, headers=h, json={"is_public": True, "max_members": 6}).raise_for_status()
+    client.post(path + "/join-requests", headers=g, json={}).raise_for_status()
+    invitation = client.post(path + "/invitations", headers=h, json={"user_id": guest["id"]})
+    invitation.raise_for_status()
+    assert client.get("/me/join-requests", headers=h).json()["incoming"]
+    assert client.get("/me/invitations", headers=g).json()
+    client.post(path + "/start", headers=h).raise_for_status()
+    client.post(path + "/end", headers=h).raise_for_status()
+    assert not client.get("/me/join-requests", headers=h).json()["incoming"]
+    assert not client.get("/me/join-requests", headers=g).json()["sent"]
+    assert not client.get("/me/invitations", headers=g).json()
+    assert client.post("/invitations/" + invitation.json()["id"] + "/accept", headers=g).status_code == 409
+
+
+def test_offline_map_includes_streets(client,make_user,monkeypatch):
+    import base64
+    from app import nearby
+    p,a,_,_=setup_trip(client,make_user)
+    monkeypatch.setattr(nearby,"_query",lambda *args,**kwargs:[
+        {"tags":{"name":"Main Road"},"geometry":[{"lat":9.9686,"lon":76.2418},{"lat":9.969,"lon":76.242}]}])
+    r=client.get(p+"/days/1/offline-map",headers=a["headers"])
+    r.raise_for_status()
+    assert r.json()["covered"]>=1
+    assert base64.b64decode(r.json()["png"]).startswith(b"\x89PNG")
+    monkeypatch.setattr(nearby,"_query",lambda *args,**kwargs:[])
+    assert client.get(p+"/days/1/offline-map",headers=a["headers"]).status_code==503
+
+
+def test_tracking_pin_and_traffic_adjustment(client,make_user,monkeypatch):
+    from app import travel_tools
+    from app.config import settings
+    from datetime import datetime
+    p,a,b,_=setup_trip(client,make_user)
+    h=a["headers"]
+    client.post(p+"/start",headers=h).raise_for_status()
+    client.post(p+"/coordination",headers=h,json={"action":"pin","tracking":True,"start":True,"stream":"session","lat":12,"lon":76}).raise_for_status()
+    def dashboard():
+        return client.get(p+"/dashboard?day=1",headers=h).json()
+    pin=next(m["pin"] for m in dashboard()["members"] if m["pin"])
+    assert pin["tracking"] and (datetime.fromisoformat(pin["until"])-datetime.fromisoformat(pin["at"][:-1])).seconds==75
+    client.post(p+"/coordination",headers=h,json={"action":"stop_pin","tracking":True,"stream":"session"}).raise_for_status()
+    assert not any(m["pin"] for m in dashboard()["members"])
+    assert client.post(p+"/coordination",headers=h,json={"action":"pin","tracking":True,"stream":"session","lat":12,"lon":76}).status_code==409
+    url=p+"/days/1/traffic"
+    before=dashboard()
+    demo=client.post(url,json={"index":0,"demo":True},headers=h).json()
+    assert demo["changes"] and not demo["applied"] and before["revision"]==dashboard()["revision"]
+    assert client.post(url,json={"index":1},headers=b["headers"]).status_code==403
+    monkeypatch.setattr(settings,"tomtom_api_key","test")
+    class Morning(datetime):
+        @classmethod
+        def now(cls,tz=None):
+            return cls(2026,12,1,10,0,tzinfo=tz)
+    monkeypatch.setattr(travel_tools,"datetime",Morning)
+    monkeypatch.setattr(travel_tools,"traffic",lambda a,b:(15,90))
+    client.post(p+"/stops/1/0/reach",headers=h).raise_for_status()
+    client.post(p+"/stops/1/0/leave",headers=h).raise_for_status()
+    result=client.post(url,json={"index":1},headers=h)
+    result.raise_for_status()
+    assert result.json()["applied"]
+    assert not client.post(url,json={"index":1},headers=h).json()["applied"]
+    assert dashboard()["can_undo"]
+    assert before["stops"][0]["time"]==dashboard()["stops"][0]["time"]
+
+
+def test_protected_stop_traffic_conflict():
+    from app.travel_tools import shift
+    stops=[{"name":"Cafe","time":"09:00","duration_min":50},{"name":"Train","time":"10:00","fixed":True}]
+    assert shift(stops,0,15,set())[0]==[]
+    assert len(shift(stops,0,5,set())[0])==1
+    assert shift(stops,0,15,{0})[0]==[]
+
+
+def test_traffic_provider_parses_live_delay(monkeypatch):
+    import io
+    from app import travel_tools
+    monkeypatch.setattr(travel_tools.settings, "tomtom_api_key", "test-key")
+    def provider(url, timeout):
+        assert "traffic=true" in url and "routeRepresentation=summaryOnly" in url
+        return io.BytesIO(b'{"routes":[{"summary":{"trafficDelayInSeconds":630,"travelTimeInSeconds":1940}}]}')
+    monkeypatch.setattr(travel_tools, "urlopen", provider)
+    assert travel_tools.traffic((10,76),(11,76)) == (11,33)
+
+
+def test_offline_replay(client, make_user):
+    from datetime import datetime, timezone
+    p,a,b,_=setup_trip(client,make_user)
+    h=a['headers']
+    client.post(p+'/start',headers=h).raise_for_status()
+    path=p+'/offline'
+    snap=client.get(path,headers=h).json()
+    stop=dict(name=snap['plan']['days'][0]['items'][0]['name'],at=datetime.now(timezone.utc).isoformat())
+    payload=dict(version=snap['version'],request_id="batch123",changes=[
+        dict(stop,action='reach'),dict(stop,action='memory',note='Great',rating=4),
+        dict(stop,action='leave'),dict(stop,action='add',name='Tea')])
+    assert client.post(path,json=payload,headers=b['headers']).status_code==409
+    res=client.post(path,json=payload,headers=h)
+    assert res.is_success,res.text
+    again=client.post(path,json=payload,headers=h).json()
+    assert again['visits']['1:0']['rating']==4
+    assert sum(t['text']=='Tea' for t in again['checklist'])==1
+    assert client.get(path,headers=b['headers']).json()['visits']['1:0']['status']=='left'
+    assert client.post(path,json=dict(payload,request_id='batch124'),headers=h).status_code==409
+
+
+def test_offline_photo(client,make_user):
+    import io
+    from PIL import Image
+    p,a,_,_=setup_trip(client,make_user)
+    h=a['headers']
+    buf=io.BytesIO()
+    Image.new('RGB',(16,16)).save(buf,'PNG')
+    files={'files':('pic.png',buf.getvalue(),'image/png')}
+    data=dict(request_id='upload123',stop_day=1,stop_index=0,expected_stop='Wrong')
+    assert client.post(p+'/photos',headers=h,data=data,files=files).status_code==409
+    data['expected_stop']=client.get(p+'/offline',headers=h).json()['plan']['days'][0]['items'][0]['name']
+    first=client.post(p+'/photos',headers=h,data=data,files=files).json()
+    second=client.post(p+'/photos',headers=h,data=data,files=files).json()
+    assert second['replayed'] and first['uploaded'][0]['id']==second['uploaded'][0]['id']

@@ -1,3 +1,4 @@
+import '../planner/itinerary_editor.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -57,6 +58,9 @@ class _PlanTabState extends ConsumerState<PlanTab> {
         ]),
       );
     }
+    if(widget.trip['status']=='ended'||widget.trip['is_over']==true){
+      return plan==null?const Center(child:Text('No saved itinerary')):PlanView(plan:Json.from(plan));
+    }
     if (plan == null) {
       return SafarEmpty(
         icon: Icons.auto_awesome,
@@ -71,6 +75,7 @@ class _PlanTabState extends ConsumerState<PlanTab> {
     };
     return Stack(children: [
       Column(children: [
+        EditPlanButton(trip:widget.trip),
         if (open > 0)
           Padding(
             padding: const EdgeInsets.fromLTRB(18, 4, 18, 6),

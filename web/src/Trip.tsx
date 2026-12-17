@@ -1,3 +1,4 @@
+import { EditPlan } from "./EditPlan";
 import { useEffect, useRef, useState } from "react";
 import { Link, NavLink, useParams, useNavigate } from "react-router-dom";
 import {
@@ -132,13 +133,27 @@ function Traveller({ id }: { id: string }) {
     </>
   );
 }
+function over(t: Data) {
+  return t.status === "ended" || t.is_over;
+}
 function People({ t }: { t: Data }) {
   const b = base(t),
     host = t.my_role === "owner",
-    requests = useData<Data[]>(host ? b + "/join-requests" : ""),
-    matches = useData<Data[]>(b + "/matches"),
+    requests = useData<Data[]>(host && !over(t) ? b + "/join-requests" : ""),
+    matches = useData<Data[]>(over(t) ? "" : b + "/matches"),
     { run, busy } = useTask();
   const [code, set] = useState<Data>();
+  if (over(t))
+    return (
+      <section className="stack">
+        <h2>Travellers</h2>
+        {t.members.map((m: Data) => (
+          <div className="panel" key={m.id}>
+            {m.name} · {m.role}
+          </div>
+        ))}
+      </section>
+    );
   return (
     <div className="stack">
       <h2>Travellers</h2>
@@ -440,33 +455,50 @@ function Overview({ t }: { t: Data }) {
             <Link className="btn primary" to={base(t) + "/plan"}>
               View itinerary
             </Link>
-            <Link className="btn" to={base(t) + "/live"}>
-              Live journey
-            </Link>
+            {(!over(t) || t.started_at) && (
+              <Link className="btn" to={base(t) + "/live"}>
+                {over(t) ? "Journey recap" : "Live journey"}
+              </Link>
+            )}
             <Link to={base(t) + "/photos"} className="link">
               {t.photo_count} photos
             </Link>
           </div>
-          <p>{t.plan?.getting_there}</p>
+          {over(t) ? (
+            <div className="line">
+              <Link to={base(t) + "/albums"} className="btn">
+                Memories
+              </Link>
+              <Link to={base(t) + "/expenses"} className="btn soft">
+                Settle up
+              </Link>
+            </div>
+          ) : (
+            <p>{t.plan?.getting_there}</p>
+          )}
           <TripPreview t={t} />
         </>
       ) : (
         <>
-          <form
-            className="panel stack"
-            onSubmit={(e) => {
-              const v = fields(e);
-              run(() => post(base(t) + "/join-requests", v), "Request sent");
-            }}
-          >
-            <label>
-              Introduce yourself
-              <textarea name="message" maxLength={600} />
-            </label>
-            <button disabled={busy || t.my_request_status === "pending" || !t.seats_left}>
-              {t.my_request_status === "pending" ? "Request pending" : "Request to join"}
-            </button>
-          </form>
+          {over(t) ? (
+            <p>Trip complete</p>
+          ) : (
+            <form
+              className="panel stack"
+              onSubmit={(e) => {
+                const v = fields(e);
+                run(() => post(base(t) + "/join-requests", v), "Request sent");
+              }}
+            >
+              <label>
+                Introduce yourself
+                <textarea name="message" maxLength={600} />
+              </label>
+              <button disabled={busy || t.my_request_status === "pending" || !t.seats_left}>
+                {t.my_request_status === "pending" ? "Request pending" : "Request to join"}
+              </button>
+            </form>
+          )}
           <button
             className="soft"
             onClick={() => {
@@ -511,14 +543,23 @@ export default function Trip() {
         <Wait q={q} />
       </main>
     );
+  const hidden = (path: string) =>
+    over(t) &&
+    (["changes", "settings", "checklist", "assistant", "safety"].includes(path) ||
+      (path === "live" && !t.started_at));
   const screens: Record<string, React.ReactNode> = {
     plan: t.plan ? (
       <>
-        <Link className="link" to={base(t) + "/changes"}>
-          Ask AI for changes →
-        </Link>
+        <EditPlan plan={t.plan} trip={t} />
+        {!over(t) && (
+          <Link className="link" to={base(t) + "/changes"}>
+            Ask AI for changes →
+          </Link>
+        )}
         <Plan plan={t.plan} trip={t} />
       </>
+    ) : over(t) ? (
+      <p>No saved itinerary</p>
     ) : t.my_role === "owner" ? (
       <button
         disabled={busy}
@@ -554,19 +595,25 @@ export default function Trip() {
       <div className={t.my_role ? "workspace" : ""}>
         {t.my_role && (
           <aside>
-            {tabs.map(([path, label, Icon]) => (
-              <NavLink end key={path} to={base(t) + (path ? "/" + path : "")}>
-                <Icon size={18} />
-                {label}
-                {path === "chat" && !!t.unread_messages && tab !== "chat"
-                  ? " (" + t.unread_messages + ")"
-                  : ""}
-              </NavLink>
-            ))}
+            {tabs
+              .filter(([path]) => !hidden(path))
+              .map(([path, label, Icon]) => (
+                <NavLink end key={path} to={base(t) + (path ? "/" + path : "")}>
+                  <Icon size={18} />
+                  {over(t) && path === "live"
+                    ? "Journey recap"
+                    : over(t) && path === "today"
+                      ? "Trip recap"
+                      : label}
+                  {path === "chat" && !!t.unread_messages && tab !== "chat"
+                    ? " (" + t.unread_messages + ")"
+                    : ""}
+                </NavLink>
+              ))}
           </aside>
         )}
         <div key={id + ":" + tab} className="stack">
-          {(t.my_role && screens[tab]) || <Overview t={t} />}
+          {(t.my_role && !hidden(tab) && screens[tab]) || <Overview t={t} />}
         </div>
       </div>
     </main>

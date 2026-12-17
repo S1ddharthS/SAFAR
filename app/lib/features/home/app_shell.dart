@@ -8,6 +8,7 @@ import '../../core/api.dart';
 import '../../core/data.dart';
 import '../../core/session.dart';
 import '../../core/travel_sync.dart';
+import '../../core/offline_photos.dart';
 import '../../core/widgets.dart';
 
 /// Bottom-navigation shell: Home · Explore · Plan (AI) · Trips · Profile.
@@ -44,23 +45,47 @@ class _AppShellState extends ConsumerState<AppShell>
       return;
     _syncing = true;
     try {
-      final res = await ref.read(apiProvider).get('/me/notifications') as Map;
+      final api = ref.read(apiProvider);
+      final res = await api.get('/me/notifications') as Map;
       if (!mounted) return;
       final user = ref.read(sessionProvider);
-      if (user.signedIn) {
+      if (user.signedIn && identical(api, ref.read(apiProvider))) {
         final cache = TravelCache(user);
+        final edits = await cache.list('pack');
+        if (edits.any((p) =>
+            (p['changes'] as List? ?? []).isNotEmpty && p['problem'] == null)) {
+          await cache.syncChanges(api);
+          if (!mounted) return;
+          for (final t in edits) {
+            ref.invalidate(checklistProvider(t['id']));
+            ref.invalidate(tripProvider(t['id']));
+          }
+        }
         final queued = await cache.list('outbox');
         if (queued.isNotEmpty &&
             mounted &&
             ref.read(sessionProvider).userId == user.userId) {
-          await cache.flush(ref.read(apiProvider));
+          await cache.flush(api);
+          TravelCache.changed.value++;
           if (!mounted) return;
           for (final entry in queued) {
             ref.invalidate(expensesProvider(entry['trip']));
             ref.invalidate(balancesProvider(entry['trip']));
           }
         }
+        final photos = await cache.list('photo');
+        if (photos.isNotEmpty && await cache.sendPhotos(api) > 0) {
+          if (!mounted) return;
+          for (final id in photos.map((r) => r['trip'] as String).toSet()) {
+            ref.invalidate(photosProvider(id));
+            ref.invalidate(
+                photoReviewProvider((tripId: id, status: 'pending')));
+            ref.invalidate(myGalleryProvider((tripId: id, filter: 'all')));
+            ref.invalidate(tripProvider(id));
+          }
+        }
       }
+      if (!mounted) return;
       final unread = res['unread'] as int? ?? 0;
       final before = ref.read(unreadNotificationsProvider);
       ref.read(unreadNotificationsProvider.notifier).state = unread;

@@ -1,4 +1,5 @@
-import 'dart:convert';
+import '../../core/offline_photos.dart';
+import '../../core/travel_sync.dart';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
@@ -67,7 +68,7 @@ class _PhotosTabState extends ConsumerState<PhotosTab> {
       if (mounted) toast(context, 'Could not open photos: $e', error: true);
       return;
     }
-    if (files.isEmpty) return;
+    if (files.isEmpty || !mounted) return;
     await _upload(files, fromCamera: camera);
   }
 
@@ -76,46 +77,20 @@ class _PhotosTabState extends ConsumerState<PhotosTab> {
       _progress = 0;
       _status = 'Preparing ${files.length} photo(s)…';
     });
-    final position = await _currentPosition();
-    final now = DateTime.now();
-    final form = FormData();
-    final meta = <Map<String, dynamic>>[];
-    for (final f in files) {
-      form.files.add(MapEntry('files', MultipartFile.fromBytes(await f.readAsBytes(), filename: f.name)));
-      meta.add(fromCamera && position != null
-          ? {'lat': position.latitude, 'lon': position.longitude, 'taken_at': now.toIso8601String()}
-          : {});
-    }
-    form.fields.add(MapEntry('meta', jsonEncode(meta)));
-    if (position != null) {
-      form.fields
-        ..add(MapEntry('device_lat', '${position.latitude}'))
-        ..add(MapEntry('device_lon', '${position.longitude}'));
-    }
-    _cancel = CancelToken();
+    final cache=TravelCache(ref.read(sessionProvider));
+    final api=ref.read(apiProvider);
+    _cancel=CancelToken();
     try {
-      final res = await ref.read(apiProvider).upload(
-        '/trips/$_id/photos',
-        form,
-        cancel: _cancel,
-        onProgress: (sent, total) {
-          if (total > 0 && mounted) {
-            setState(() {
-              _progress = sent / total;
-              _status = 'Uploading… ${(sent / total * 100).round()}%';
-            });
-          }
-        },
-      ) as Map;
-      final uploaded = (res['uploaded'] as List).length;
-      final skipped = (res['skipped'] as List);
+      final position=await _currentPosition();
+      final ids=await cache.stagePhotos(_id,widget.trip['title']??'Trip',files,
+          camera:fromCamera,lat:position?.latitude,lon:position?.longitude);
+      if(mounted)setState(()=>_status='Saved ${ids.length} locally · Uploading…');
+      final uploaded=await cache.sendPhotos(api,only:ids,cancel:_cancel,progress:(fraction){
+        if(mounted)setState(()=>_progress=fraction);
+      });
+      if(!mounted)return;
       _invalidateAll();
-      if (!mounted) return;
-      toast(
-        context,
-        '$uploaded uploaded · review who can see them'
-        '${skipped.isNotEmpty ? ' · ${skipped.length} skipped (${(skipped.first as Map)['reason']})' : ''}',
-      );
+      toast(context,photoSummary(files.length,ids.length,uploaded));
       if (uploaded > 0) {
         await context.push('/trip/$_id/review');
       }
@@ -401,7 +376,7 @@ class _PhotosTabState extends ConsumerState<PhotosTab> {
                         ),
                       ]),
                     ),
-                    IconButton(icon: const Icon(Icons.close), onPressed: () => _cancel?.cancel()),
+                    IconButton(tooltip:'Stop current attempt and retry automatically later',icon: const Icon(Icons.schedule), onPressed: () => _cancel?.cancel()),
                   ]),
                 )
               : Row(children: [

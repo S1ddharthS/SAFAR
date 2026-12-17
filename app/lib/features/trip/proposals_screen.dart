@@ -60,8 +60,9 @@ class ProposalsScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final proposals = ref.watch(proposalsProvider(tripId));
     final trip = ref.watch(tripProvider(tripId)).valueOrNull;
+    if(trip?['is_over']==true||trip?['status']=='ended')return Scaffold(appBar:AppBar(leading:SafarBackButton(fallback:'/trip/$tripId'),title:const Text('Trip complete')),body:const Center(child:Text('Voting is closed for this trip.')));
+    final proposals = ref.watch(proposalsProvider(tripId));
     return Scaffold(
       appBar: AppBar(leading: SafarBackButton(fallback: '/trip/$tripId'), title: const Text('Plan votes')),
       floatingActionButton: trip == null || trip['plan'] == null

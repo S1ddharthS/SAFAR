@@ -8,6 +8,8 @@ import '../../core/api.dart';
 import '../../core/data.dart';
 import '../../core/device.dart' show timeAgo;
 import '../../core/session.dart';
+import '../../core/travel_sync.dart';
+import '../planner/itinerary_editor.dart';
 import '../../core/widgets.dart';
 import '../notifications/notifications_screen.dart' show CountBadge;
 import '../planner/plan_view.dart';
@@ -23,12 +25,19 @@ class TripScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final trip = ref.watch(tripProvider(tripId));
+    if(trip.valueOrNull?['my_role']!=null)ref.listen(updatesProvider(tripId),(_,event){
+      if(event.hasValue){ref.invalidate(tripProvider(tripId));ref.invalidate(myTripsProvider);}
+    });
     return trip.when(
       skipLoadingOnRefresh: true,
       loading: () => Scaffold(appBar: AppBar(), body: const SkeletonList(count: 3)),
       error: (e, _) => Scaffold(
         appBar: AppBar(),
-        body: SafarErrorView(message: e.toString(), onRetry: () => ref.invalidate(tripProvider(tripId))),
+        body: Column(children: [
+          Expanded(child: SafarErrorView(message: e.toString(), onRetry: () => ref.invalidate(tripProvider(tripId)))),
+          SafeArea(child: OutlinedButton.icon(onPressed: () => context.push('/offline'),
+            icon: const Icon(Icons.offline_pin_outlined), label: const Text('Open offline trips'))),
+        ]),
       ),
       data: (t) => t['my_role'] == null ? _PublicPreview(trip: t) : _Workspace(trip: t),
     );
@@ -39,6 +48,8 @@ class TripScreen extends ConsumerWidget {
 Future<void> shareInvite(BuildContext context, WidgetRef ref, String tripId) => showInviteSheet(context, tripId);
 
 enum _Section { overview, plan, people, spend, memories }
+
+bool _over(Json trip)=>trip['is_over']==true||trip['status']=='ended';
 
 class _Workspace extends ConsumerStatefulWidget {
   const _Workspace({required this.trip});
@@ -141,7 +152,7 @@ class _WorkspaceState extends ConsumerState<_Workspace> {
       context: context,
       builder: (c) => AlertDialog(
         title: Text(isOwner ? 'Delete this trip?' : 'Leave this trip?'),
-        content: Text(isOwner ? 'The plan, photos and albums will be deleted for everyone.' : 'You can rejoin with a new invite.'),
+        content: Text(isOwner ? 'The plan, photos and albums will be deleted for everyone.' : _over(trip)?'You will lose access to these memories.':'You can rejoin with a new invite.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
           FilledButton(onPressed: () => Navigator.pop(c, true), child: Text(isOwner ? 'Delete' : 'Leave')),
@@ -191,12 +202,12 @@ class _WorkspaceState extends ConsumerState<_Workspace> {
                       child: const Icon(Icons.forum_outlined),
                     ),
                   ),
-                  IconButton(
+                  if(!_over(trip)) IconButton(
                     tooltip: 'AI assistant',
                     onPressed: () => context.push('/trip/$id/assistant'),
                     icon: const Icon(Icons.auto_awesome_outlined),
                   ),
-                  if (!isSolo(trip)) IconButton(
+                  if (!_over(trip)&&!isSolo(trip)) IconButton(
                     tooltip: 'Invite friends',
                     onPressed: () => shareInvite(context, ref, id),
                     icon: const Icon(Icons.person_add_alt_1_outlined),
@@ -204,7 +215,7 @@ class _WorkspaceState extends ConsumerState<_Workspace> {
                   PopupMenuButton<String>(
                     onSelected: (v) => v == 'settings' ? _editSettings() : _leaveOrDelete(),
                     itemBuilder: (_) => [
-                      if (isOwner) const PopupMenuItem(value: 'settings', child: Text('Trip settings')),
+                      if (isOwner&&!_over(trip)) const PopupMenuItem(value: 'settings', child: Text('Trip settings')),
                       PopupMenuItem(value: 'leave', child: Text(isOwner ? 'Delete trip' : 'Leave trip')),
                     ],
                   ),
@@ -237,7 +248,7 @@ class _WorkspaceState extends ConsumerState<_Workspace> {
                       child: switch (_section) {
                         _Section.overview => _OverviewSection(trip: trip, onSection: (s) => setState(() => _section = s)),
                         _Section.plan => _PlanSection(trip: trip),
-                        _Section.people => isSolo(trip) ? _SoloSection(trip: trip) : _PeopleSection(trip: trip),
+                        _Section.people => !_over(trip)&&isSolo(trip) ? _SoloSection(trip: trip) : _PeopleSection(trip: trip),
                         _Section.spend => _SpendSection(trip: trip),
                         _Section.memories => _MemoriesSection(trip: trip),
                       },
@@ -274,7 +285,7 @@ class _HeaderBanner extends StatelessWidget {
         Row(children: [
           Expanded(child: Eyebrow('${trip['destination']}', color: palette.ember, maxLines: 2)),
           const SizedBox(width: 8),
-          if (trip['is_public'] == true) ...[
+          if (_over(trip)) const StatusChip('Completed',tone:ChipTone.jade) else if (trip['is_public'] == true) ...[
             const StatusChip('Open trip', tone: ChipTone.jade),
             const SizedBox(width: 6),
           ],
@@ -315,7 +326,7 @@ class _HeaderBanner extends StatelessWidget {
               if (members.length > 5) Text('+${members.length - 5} ', style: context.texts.labelSmall),
               const SizedBox(width: 4),
               Text(
-                  isSolo(trip)
+                  _over(trip)?'Travellers':isSolo(trip)
                       ? 'Solo · Find buddies'
                       : members.length == 1
                           ? 'Just you · Invite'
@@ -343,6 +354,19 @@ class _OverviewSection extends ConsumerWidget {
     final plan = trip['plan'] as Map?;
     final days = (plan?['days'] as List?)?.length ?? 0;
     final photos = trip['photo_count'] as int? ?? 0;
+    if(_over(trip)){
+      return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+        const SectionHeader(eyebrow:'Trip complete',title:'Your memories'),
+        if(trip['started_at']!=null)_JourneyBanner(tripId:id,live:false,ended:true,host:trip['my_role']=='owner'),
+        for(final row in [
+          ('album','Yaadein album','Relive your trip or export your book',Icons.auto_stories_outlined),
+          ('photos','Trip photos','$photos photos · Browse and review',Icons.photo_library_outlined),
+          ('expenses','Expenses & settle up','Review spending and outstanding balances',Icons.account_balance_wallet_outlined),
+          ('today','Trip recap','Stops, spending and saved documents',Icons.dashboard_outlined),
+          if(plan!=null)('plan','Itinerary','View the saved plan and map',Icons.map_outlined)
+        ])Padding(padding:const EdgeInsets.only(top:12),child:SafarActionTile(icon:row.$4,label:row.$2,caption:row.$3,onTap:()=>context.push('/trip/$id/${row.$1}')))
+      ]);
+    }
     final pendingReview = trip['pending_review_count'] as int? ?? 0;
     final flaggedReview = trip['flagged_review_count'] as int? ?? 0;
     final reviewTotal = pendingReview + flaggedReview;
@@ -531,6 +555,7 @@ class _PlanSection extends StatelessWidget {
     final id = trip['id'] as String;
     final plan = trip['plan'] == null ? null : Json.from(trip['plan'] as Map);
     if (plan == null) {
+      if(_over(trip))return const Center(child:Text('No saved itinerary'));
       return SafarEmpty(
         icon: Icons.auto_awesome,
         title: 'No plan yet',
@@ -564,7 +589,8 @@ class _PlanSection extends StatelessWidget {
         ]),
       ),
       const SizedBox(height: 10),
-      if (!isSolo(trip)) _VotesTile(tripId: id),
+      EditPlanButton(trip:trip),
+      if (!_over(trip)&&!isSolo(trip)) _VotesTile(tripId: id),
       const SizedBox(height: 18),
       const SectionHeader(eyebrow: 'Schedule', title: 'Day by day'),
       for (final d in days)
@@ -624,6 +650,7 @@ class _PeopleSection extends ConsumerWidget {
     final id = trip['id'] as String;
     final isOwner = trip['my_role'] == 'owner';
     final members = ((trip['members'] as List?) ?? const []).map((e) => Json.from(e as Map)).toList();
+    if(_over(trip))return Column(children:[for(final m in members)ListTile(leading:SafarAvatar(name:m['name'],size:36),title:Text(m['name']),subtitle:Text(m['role']=='owner'?'Host':'Traveller'))]);
     final pending = isOwner
         ? (ref.watch(joinRequestsProvider(id)).valueOrNull ?? const []).where((r) => r['status'] == 'pending').length
         : 0;
@@ -989,7 +1016,7 @@ class _SpendSection extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final id = trip['id'] as String;
     final b = ref.watch(balancesProvider(id)).valueOrNull;
-    final checklist = ref.watch(checklistProvider(id)).valueOrNull ?? const [];
+    final checklist = _over(trip)?const <Json>[]:ref.watch(checklistProvider(id)).valueOrNull ?? const <Json>[];
     final done = checklist.where((i) => i['done'] == true).length;
     final transfers = ((b?['transfers'] as List?) ?? const []).length;
     final planned = b?['planned_budget'] as num?;
@@ -1011,7 +1038,7 @@ class _SpendSection extends ConsumerWidget {
               ? StatTile(
                   label: 'Left',
                   value: planned == null || planned == 0 ? '—' : money((planned - total).clamp(0, double.infinity)),
-                  hint: planned == null || planned == 0 ? 'Set a budget in the plan' : 'of your budget',
+                  hint: planned == null || planned == 0 ? (_over(trip)?'No budget set':'Set a budget in the plan') : 'of your budget',
                   icon: Icons.savings_outlined,
                   onTap: () => context.push('/trip/$id/expenses'),
                 )
@@ -1033,7 +1060,7 @@ class _SpendSection extends ConsumerWidget {
         onTap: () => context.push('/trip/$id/expenses'),
       ),
       const SizedBox(height: 10),
-      SafarActionTile(
+      if(!_over(trip))SafarActionTile(
         icon: Icons.checklist_rounded,
         label: 'Checklist',
         caption: checklist.isEmpty ? 'Packing, bookings and to-dos, with AI suggestions' : '$done of ${checklist.length} done',
@@ -1251,12 +1278,12 @@ class _PublicPreview extends ConsumerWidget {
           ),
         ],
         const SizedBox(height: 14),
-        const InfoBanner(
+        if(!_over(trip))const InfoBanner(
           text: 'The host approves every request. Only members can see the trip\'s photos.',
           icon: Icons.shield_outlined,
         ),
       ])),
-      bottomNavigationBar: SafeArea(
+      bottomNavigationBar: _over(trip)?null:SafeArea(
         child: Padding(
           padding: const EdgeInsets.fromLTRB(18, 8, 18, 12),
           child: status == 'pending'

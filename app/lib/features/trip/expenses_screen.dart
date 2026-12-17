@@ -34,7 +34,8 @@ class ExpensesScreen extends ConsumerWidget {
     ref.invalidate(balancesProvider(tripId));
   }
 
-  Future<void> _add(BuildContext context, WidgetRef ref, Json trip) async {
+  Future<void> _add(BuildContext context, WidgetRef ref, Json trip,
+      {bool scan = false}) async {
     final members = ((trip['members'] as List?) ?? const [])
         .map((e) => Json.from(e as Map))
         .toList();
@@ -44,6 +45,7 @@ class ExpensesScreen extends ConsumerWidget {
           members: members,
           me: ref.read(sessionProvider).userId,
           tripId: tripId,
+          scanOnOpen: scan,
           owner: trip['my_role'] == 'owner'),
     );
     if (body == null || !context.mounted) return;
@@ -138,6 +140,9 @@ class ExpensesScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    ref.listen(updatesProvider(tripId), (_, next) {
+      if (next.hasValue) _refresh(ref);
+    });
     final trip = ref.watch(tripProvider(tripId));
     final tripData = trip.valueOrNull;
     final expenses = ref.watch(expensesProvider(tripId));
@@ -148,6 +153,14 @@ class ExpensesScreen extends ConsumerWidget {
       appBar: AppBar(
         leading: SafarBackButton(fallback: '/trip/$tripId'),
         title: const Text('Expenses'),
+        bottom: tripData == null
+            ? null
+            : PreferredSize(
+                preferredSize: const Size.fromHeight(48),
+                child: TextButton.icon(
+                    onPressed: () => _add(context, ref, tripData, scan: true),
+                    icon: const Icon(Icons.document_scanner_outlined),
+                    label: const Text('Scan bill or receipt'))),
         actions: [
           if (tripData != null)
             IconButton(
@@ -432,7 +445,9 @@ class AddExpenseSheet extends ConsumerStatefulWidget {
       required this.me,
       this.initialTitle = '',
       this.tripId,
+      this.scanOnOpen = false,
       this.owner = false});
+  final bool scanOnOpen;
   final String? tripId;
   final bool owner;
   final List<Json> members;
@@ -448,8 +463,17 @@ class _AddExpenseSheetState extends ConsumerState<AddExpenseSheet> {
   final values = <String, double>{};
   bool reading = false;
   List lines = [];
+  @override
+  void initState() {
+    super.initState();
+    if (widget.scanOnOpen)
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) scan();
+      });
+  }
+
   Future<void> scan() async {
-    final ok = await showDialog<bool>(
+    final source = await showDialog<ImageSource>(
         context: context,
         builder: (c) => AlertDialog(
                 title: const Text('Scan receipt?'),
@@ -459,15 +483,18 @@ class _AddExpenseSheetState extends ConsumerState<AddExpenseSheet> {
                   TextButton(
                       onPressed: () => Navigator.pop(c),
                       child: const Text('Cancel')),
+                  TextButton(
+                      onPressed: () => Navigator.pop(c, ImageSource.camera),
+                      child: const Text('Take photo')),
                   FilledButton(
-                      onPressed: () => Navigator.pop(c, true),
+                      onPressed: () => Navigator.pop(c, ImageSource.gallery),
                       child: const Text('Choose photo'))
                 ]));
-    if (ok != true || !mounted) return;
+    if (source == null || !mounted) return;
     setState(() => reading = true);
     try {
-      final file = await ImagePicker().pickImage(
-          source: ImageSource.gallery, maxWidth: 1600, imageQuality: 90);
+      final file = await ImagePicker()
+          .pickImage(source: source, maxWidth: 1600, imageQuality: 90);
       if (file == null || !mounted) return;
       final result = await ref.read(apiProvider).upload(
           '/trips/${widget.tripId}/receipt',
@@ -571,7 +598,7 @@ class _AddExpenseSheetState extends ConsumerState<AddExpenseSheet> {
             ]),
             TextField(
               controller: _amount,
-              autofocus: true,
+              autofocus: !widget.scanOnOpen,
               keyboardType:
                   const TextInputType.numberWithOptions(decimal: true),
               inputFormatters: [

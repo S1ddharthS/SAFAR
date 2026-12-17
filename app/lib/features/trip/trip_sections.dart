@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/data.dart';
+import '../../core/travel_sync.dart';
 import '../../core/widgets.dart';
 import 'album_tab.dart';
 import 'people_tab.dart';
@@ -19,6 +20,7 @@ class _TripSectionScaffold extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final trip = ref.watch(tripProvider(tripId));
     final tripData = trip.valueOrNull;
+    ref.listen(updatesProvider(tripId),(_,event){if(event.hasValue)ref.invalidate(tripProvider(tripId));});
     return Scaffold(
       appBar: AppBar(
         leading: SafarBackButton(fallback: '/trip/$tripId'),

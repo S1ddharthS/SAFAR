@@ -35,3 +35,17 @@ def can_resume(trip, today: date | None = None) -> bool:
     """An ended trip can be reopened while its dates are not over (ended by mistake)."""
     today = today or local_today()
     return (trip.status or "") == "ended" and (trip.end_date is None or today <= trip.end_date + AUTO_END_AFTER)
+
+
+def require_active(trip):
+    from fastapi import HTTPException
+    if is_over(trip):
+        raise HTTPException(409, "This trip has ended")
+
+
+def plan_version(plan):
+    import hashlib
+    import json
+    days = [(d["day"], [{k: v for k, v in i.items() if not k.startswith("image")}
+                         for i in d["items"]]) for d in plan.get("days", [])]
+    return hashlib.sha256(json.dumps(days, sort_keys=True).encode()).hexdigest()

@@ -6,6 +6,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
 from app import ai, pipelines
+from app import trip_state
 from app.auth import current_user, require_member
 from app.db import get_db
 from app.models import Proposal, Trip, User, Vote, utcnow
@@ -124,6 +125,7 @@ def create_proposal(
     db: Session = Depends(get_db),
 ):
     trip = require_member(db, trip_id, user)
+    trip_state.require_active(trip)
     if not trip.plan_json:
         raise HTTPException(status.HTTP_409_CONFLICT, "This trip has no plan yet")
     if body.plan is not None:
@@ -167,6 +169,7 @@ def vote(
     if p is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Proposal not found")
     trip = require_member(db, p.trip_id, user)
+    trip_state.require_active(trip)
     if p.status != "open":
         raise HTTPException(status.HTTP_409_CONFLICT, f"This proposal is already {p.status}")
     existing = next((v for v in p.votes if v.user_id == user.id), None)
@@ -194,6 +197,7 @@ def decide(
     if p is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Proposal not found")
     trip = require_member(db, p.trip_id, user)
+    trip_state.require_active(trip)
     if trip.owner_id != user.id:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Only the host can decide")
     if p.status != "open":
