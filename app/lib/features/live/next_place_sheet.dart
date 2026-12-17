@@ -115,6 +115,15 @@ class _NextPlaceSheetState extends ConsumerState<NextPlaceSheet> {
 
   @override
   Widget build(BuildContext context) {
+    return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Flexible(child: SingleChildScrollView(child: _routeDetails(context))),
+      const SizedBox(height: 14),
+      OutlinedButton(onPressed: () => Navigator.pop(context, true), child: const Text("🚗  I'm going")),
+      TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Later')),
+    ]);
+  }
+
+  Widget _routeDetails(BuildContext context) {
     final palette = context.safar;
     final to = widget.to;
     final route = _route;
@@ -147,9 +156,9 @@ class _NextPlaceSheetState extends ConsumerState<NextPlaceSheet> {
       else if (modes.isNotEmpty) ...[
         Text('How to get there', style: context.texts.titleSmall),
         const SizedBox(height: 8),
-        SizedBox(
-          height: 78,
-          child: ListView(scrollDirection: Axis.horizontal, children: [
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(children: [
             for (final m in modes)
               _ModeTile(mode: m, selected: m['key'] == _mode, color: widget.dayColor, onTap: () => setState(() => _mode = '${m['key']}')),
           ]),
@@ -161,8 +170,8 @@ class _NextPlaceSheetState extends ConsumerState<NextPlaceSheet> {
         ),
       ],
       const SizedBox(height: 12),
-      SizedBox(
-        height: 52,
+      ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 52),
         child: FilledButton.icon(
           style: FilledButton.styleFrom(backgroundColor: widget.dayColor, foregroundColor: Colors.white),
           onPressed: () => openExternal('${mode?['maps_url'] ?? routeUrl(widget.from, to, 'driving')}'),
@@ -182,23 +191,22 @@ class _NextPlaceSheetState extends ConsumerState<NextPlaceSheet> {
         const SizedBox(height: 18),
         Text('Good stops on the way ✨', style: context.texts.titleSmall),
         const SizedBox(height: 8),
-        SizedBox(
-          height: 150,
-          child: ListView.separated(
-            scrollDirection: Axis.horizontal,
-            itemCount: stops.length,
-            separatorBuilder: (_, __) => const SizedBox(width: 10),
-            itemBuilder: (_, i) => _StopCard(
-              stop: stops[i],
-              added: _added.contains('${stops[i]['name']}'),
-              onAdd: () => _addStop(stops[i]),
-            ),
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: IntrinsicHeight(
+            child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              for (final stop in stops) ...[
+                _StopCard(
+                  stop: stop,
+                  added: _added.contains('${stop['name']}'),
+                  onAdd: () => _addStop(stop),
+                ),
+                const SizedBox(width: 10),
+              ],
+            ]),
           ),
         ),
       ],
-      const SizedBox(height: 14),
-      OutlinedButton(onPressed: () => Navigator.pop(context, true), child: const Text("🚗  I'm going")),
-      TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Later')),
     ]);
   }
 }
@@ -276,14 +284,14 @@ class _ModeTile extends StatelessWidget {
         borderRadius: BorderRadius.circular(16),
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 200),
-          width: 92,
+          constraints: const BoxConstraints(minWidth: 92),
           padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 6),
           decoration: BoxDecoration(
             color: selected ? color.withValues(alpha: 0.16) : palette.surface,
             borderRadius: BorderRadius.circular(16),
             border: Border.all(color: selected ? color : palette.line, width: selected ? 1.6 : 0.8),
           ),
-          child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
             Text('${mode['emoji']}', style: const TextStyle(fontSize: 20)),
             Text(durationText(mode['minutes'] as num? ?? 0), style: context.texts.labelMedium?.copyWith(fontWeight: FontWeight.w800)),
             Text(cost == 0 ? 'Free' : '≈ ₹$cost', style: context.texts.labelSmall?.copyWith(color: palette.muted)),
@@ -309,7 +317,7 @@ class _StopCard extends StatelessWidget {
       _ => palette.muted,
     };
     return Container(
-      width: 150,
+      width: math.max(150.0, 60 + MediaQuery.textScalerOf(context).scale(12) * 7.5),
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
         color: tint.withValues(alpha: 0.10),
@@ -321,6 +329,7 @@ class _StopCard extends StatelessWidget {
         const SizedBox(height: 4),
         Text('${stop['name']}', maxLines: 2, overflow: TextOverflow.ellipsis, style: context.texts.titleSmall?.copyWith(height: 1.2)),
         Text('${stop['km_from_start']} km in', style: context.texts.labelSmall?.copyWith(color: palette.muted)),
+        const SizedBox(height: 8),
         const Spacer(),
         Row(children: [
           InkWell(
@@ -434,7 +443,7 @@ class _NextPlaceScreenState extends ConsumerState<NextPlaceScreen> {
           ? Center(child: _error == null ? const CircularProgressIndicator() : Text(_error!))
           : !ok
               ? const SafarEmpty(title: 'That place is not in the plan anymore')
-              : SingleChildScrollView(
+              : Padding(
                   padding: const EdgeInsets.fromLTRB(18, 8, 18, 30),
                   child: NextPlaceSheet(
                     tripId: widget.tripId,

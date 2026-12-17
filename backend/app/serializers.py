@@ -69,6 +69,17 @@ def trip_summary(db: Session, trip: Trip, viewer_id: str | None = None) -> dict:
         "host": user_public(trip.owner),
         "created_at": trip.created_at.isoformat(),
     }
+    # List responses omit the plan. Keep its first available picture with its credit.
+    if not data["cover_url"] and (trip.is_public or viewer_id == trip.owner_id or
+                                  any(m.user_id == viewer_id for m in trip.members)):
+        for day in (trip.plan_json or {}).get("days", []):
+            shot = day if day.get("image") else next(
+                (item for item in day.get("items", []) if item.get("image")), None
+            )
+            if shot:
+                data["cover_url"] = shot["image"]
+                data["cover_credit"] = shot.get("image_credit", "")
+                break
     if viewer_id is not None:
         role = None
         if trip.owner_id == viewer_id:

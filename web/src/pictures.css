@@ -1,0 +1,140 @@
+.picture,
+.noPicture {
+  position: relative;
+  overflow: hidden;
+  border-radius: 16px;
+  background: var(--wash);
+  height: clamp(180px, 22vw, 300px);
+}
+.noPicture {
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+  background: linear-gradient(140deg, var(--wash), var(--line));
+}
+.tripCover {
+  height: 205px;
+}
+.trip .tripCover,
+.cover .tripCover {
+  border-radius: 0;
+}
+.cover .tripCover,
+.dayScene {
+  height: clamp(190px, 25vw, 365px);
+}
+.picture > .enlarge,
+.picture > img,
+.picture > .enlarge img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: scale 0.3s;
+}
+.picture > .enlarge {
+  cursor: zoom-in;
+}
+.picture > .enlarge:hover {
+  transform: none;
+  filter: none;
+}
+.picture > .enlarge:hover img {
+  scale: 1.025;
+}
+.picture > .enlarge:focus-visible {
+  outline-offset: -4px;
+}
+.picture > .enlarge span {
+  display: grid;
+  place-items: center;
+  position: absolute;
+  right: 12px;
+  top: 12px;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  color: white;
+  background: #071f24a1;
+}
+.picture figcaption {
+  position: absolute;
+  bottom: 8px;
+  left: 10px;
+  max-width: calc(100% - 20px);
+  color: white;
+  background: #0a1f23b8;
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+  padding: 3px 8px;
+  border-radius: 7px;
+  pointer-events: none;
+}
+.picture dialog .pictureOriginal {
+  width: 100%;
+  height: auto;
+  max-height: 66dvh;
+  object-fit: contain;
+}
+.dayPreview {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 315px), 1fr));
+}
+.dayRow {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 10px 14px 10px 10px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  border-radius: 16px;
+}
+.dayRow:hover {
+  border-color: var(--accent);
+}
+.dayRow strong {
+  display: block;
+  font-weight: 650;
+}
+.dayRow > svg {
+  flex: none;
+  margin-left: auto;
+}
+.dayThumb {
+  height: 76px;
+  width: 84px;
+  flex: none;
+  border-radius: 10px;
+}
+.dayThumb figcaption {
+  font-size: 9px;
+  left: 3px;
+  bottom: 3px;
+  padding: 1px 4px;
+  max-width: calc(100% - 6px);
+}
+.photoStrip {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 10px;
+}
+.memoryThumb {
+  height: auto;
+  aspect-ratio: 1;
+  border-radius: 12px;
+}
+.memoryThumb > .enlarge span {
+  display: none;
+}
+@media (max-width: 650px) {
+  .photoStrip {
+    grid-template-columns: repeat(3, 1fr);
+  }
+  .dayThumb {
+    height: 66px;
+    width: 68px;
+  }
+}

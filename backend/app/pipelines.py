@@ -70,6 +70,31 @@ def verify_plan_locations(trip_id: str) -> None:
 MISS_RETRY = timedelta(days=30)
 
 
+def preview_images(plan: dict) -> None:
+    """Reuse cached pictures before saving, without blocking on remote image searches."""
+    if not settings.enable_covers:
+        return
+    targets = []
+    region = str(plan.get("region") or "")
+    for day in plan.get("days", []):
+        town = str(day.get("base") or "").strip()
+        if town:
+            targets.append((place_images.day_key(town, region), day))
+        for item in day.get("items", []):
+            if item.get("type") not in place_images.SKIP_TYPES:
+                targets.append((place_images.place_key(item), item))
+    if not targets:
+        return
+    with SessionLocal() as db:
+        keys = {key for key, _ in targets}
+        hits = {row.key: row for row in db.query(PlaceImage).filter(PlaceImage.key.in_(keys), PlaceImage.url != "")}
+        for key, target in targets:
+            hit = hits.get(key)
+            if hit:
+                target.update(image=hit.url, image_credit=hit.credit, image_title=hit.title)
+    # Leave image_checked unset so normal enrichment can run after saving.
+
+
 def _cached(key: str, fetch, cache_misses: bool = True) -> dict | None:
     """Look a picture up once. Hits are kept; misses are retried after MISS_RETRY."""
     key = key[:300]

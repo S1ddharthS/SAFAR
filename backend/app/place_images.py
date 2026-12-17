@@ -158,6 +158,14 @@ def day_picture(town: str, region: str) -> dict | None:
     return covers._unsplash(terms) or covers._wikipedia(terms)
 
 
+def place_key(item: dict) -> str:
+    return f"place:{item.get('name', '')}|{item.get('area', '')}".lower()[:300]
+
+
+def day_key(town: str, region: str) -> str:
+    return f"day:{town}|{region}".lower()[:300]
+
+
 def enrich_plan(plan: dict, place: Lookup, day: Lookup) -> bool:
     """Fill image / image_credit on days and items that were not looked up yet.
 
@@ -173,7 +181,7 @@ def enrich_plan(plan: dict, place: Lookup, day: Lookup) -> bool:
                 continue
             if item.get("type") not in SKIP_TYPES:
                 try:
-                    hit = place(f"place:{item.get('name', '')}|{item.get('area', '')}".lower(), item)
+                    hit = place(place_key(item), item)
                 except LookupUnavailable:
                     continue  # leave unchecked so the next run tries again
                 if hit:
@@ -186,7 +194,7 @@ def enrich_plan(plan: dict, place: Lookup, day: Lookup) -> bool:
             hit = None
             try:
                 if town and town.lower() not in used_towns:
-                    hit = day(f"day:{town}|{region}".lower(), {"town": town, "region": region})
+                    hit = day(day_key(town, region), {"town": town, "region": region})
             except LookupUnavailable:
                 hit = None
             if not hit:  # same town as an earlier day, or nothing found: use the day's best place photo

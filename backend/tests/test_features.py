@@ -169,6 +169,30 @@ def test_weather_assistant_backup_nearby(client, make_user, monkeypatch):
     assert client.get("/nearby", params={"lat": 9.9, "lon": 76.2, "kind": "zoo"}, headers=a["headers"]).status_code == 422
 
 
+def test_cached_preview_and_plan_cover(client, make_user, monkeypatch):
+    from app.config import settings
+    from app.db import SessionLocal
+    from app.models import PlaceImage
+    from app.place_images import place_key
+
+    user = make_user()
+    plan = kerala_plan(date.today())
+    item = plan["days"][0]["items"][0]
+    item.update(name="Preview Castle", type="sightseeing")
+    url = "https://images.example/castle.jpg"
+    with SessionLocal() as db:
+        db.add(PlaceImage(key=place_key(item), url=url, credit="Castle photographer"))
+        db.commit()
+    monkeypatch.setattr(ai, "plan_trip", lambda *args: (plan, "test"))
+    with monkeypatch.context() as enabled:
+        enabled.setattr(settings, "enable_covers", True)
+        preview = client.post("/ai/plan", json={"prompt": "Kerala"}, headers=user["headers"]).json()["plan"]
+    shot = preview["days"][0]["items"][0]
+    assert shot["image"] == url and "image_checked" not in shot
+    trip = _trip(client, user, plan=preview)
+    assert trip["cover_url"] == url and trip["cover_credit"] == "Castle photographer"
+
+
 def test_cover_search_terms():
     from app.covers import search_terms
 

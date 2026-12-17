@@ -29,6 +29,7 @@ def generate_plan(body: PlanRequest, _: User = Depends(current_user)):
         )
     except ai.AIUnavailable as exc:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(exc))
+    pipelines.preview_images(plan)
     return {"plan": plan, "provider": provider}
 
 
