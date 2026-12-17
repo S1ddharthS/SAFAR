@@ -14,9 +14,11 @@
 	<string>Used to place photos without GPS on the trip map.</string>
 	<key>NSAppTransportSecurity</key>
 	<dict>
-		<key>NSAllowsArbitraryLoads</key>
+		<key>NSAllowsLocalNetworking</key>
 		<true/>
 	</dict>
+	<key>FlutterDeepLinkingEnabled</key>
+	<true/>
 	<key>CFBundleDisplayName</key>
 	<string>Safar</string>
 	<key>CFBundleExecutable</key>

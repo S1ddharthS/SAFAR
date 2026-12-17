@@ -27,6 +27,7 @@ android {
         // flag during build.
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+        manifestPlaceholders["safarAppHost"] = (project.findProperty("SAFAR_APP_HOST") as String?) ?: "safar.example.com"
     }
 
     buildTypes {

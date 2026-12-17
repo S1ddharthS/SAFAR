@@ -16,15 +16,49 @@ def notify(
     trip_id: str | None = None,
     link: str = "",
     actor_id: str | None = None,
+    dedupe_prefix: str | None = None,
 ) -> None:
     """Queue a notification for each user (except the actor). Caller commits."""
     for uid in dict.fromkeys(user_ids):
-        if uid and uid != actor_id:
-            db.add(Notification(user_id=uid, trip_id=trip_id, kind=kind, title=title[:160], body=body, link=link))
+        if not uid or uid == actor_id:
+            continue
+        dedupe_key = f"{dedupe_prefix}:{uid}"[:128] if dedupe_prefix else None
+        if dedupe_key and db.query(Notification.id).filter(Notification.dedupe_key == dedupe_key).first():
+            continue
+        db.add(
+            Notification(
+                user_id=uid,
+                trip_id=trip_id,
+                kind=kind,
+                title=title[:160],
+                body=body,
+                link=link,
+                dedupe_key=dedupe_key,
+            )
+        )
 
 
-def notify_trip(db: Session, trip: Trip, kind: str, title: str, body: str = "", link: str = "", actor_id: str | None = None):
-    notify(db, [m.user_id for m in trip.members], kind, title, body, trip.id, link or f"/trip/{trip.id}", actor_id)
+def notify_trip(
+    db: Session,
+    trip: Trip,
+    kind: str,
+    title: str,
+    body: str = "",
+    link: str = "",
+    actor_id: str | None = None,
+    dedupe_prefix: str | None = None,
+):
+    notify(
+        db,
+        [m.user_id for m in trip.members],
+        kind,
+        title,
+        body,
+        trip.id,
+        link or f"/trip/{trip.id}",
+        actor_id,
+        dedupe_prefix=dedupe_prefix,
+    )
 
 
 def system_message(db: Session, trip_id: str, text: str) -> None:

@@ -1,13 +1,85 @@
 import 'dart:convert';
 
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/painting.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'api.dart';
 
 final prefsProvider = Provider<SharedPreferences>((ref) => throw UnimplementedError('override in main'));
+
+abstract class TokenStore {
+  Future<String?> read();
+  Future<void> write(String token);
+  Future<void> delete();
+}
+
+class SecureTokenStore implements TokenStore {
+  SecureTokenStore([FlutterSecureStorage? storage])
+      : _storage = storage ?? const FlutterSecureStorage();
+
+  static const _kTokenKey = 'safar_auth_jwt';
+  final FlutterSecureStorage _storage;
+
+  @override
+  Future<String?> read() async {
+    try {
+      return await _storage.read(key: _kTokenKey);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  @override
+  Future<void> write(String token) async {
+    try {
+      await _storage.write(key: _kTokenKey, value: token);
+    } catch (_) {}
+  }
+
+  @override
+  Future<void> delete() async {
+    try {
+      await _storage.delete(key: _kTokenKey);
+    } catch (_) {}
+  }
+}
+
+class InMemoryTokenStore implements TokenStore {
+  InMemoryTokenStore([this._token]);
+  String? _token;
+
+  @override
+  Future<String?> read() async => _token;
+
+  @override
+  Future<void> write(String token) async => _token = token;
+
+  @override
+  Future<void> delete() async => _token = null;
+}
+
+final tokenStoreProvider = Provider<TokenStore>((ref) => SecureTokenStore());
+final initialTokenProvider = Provider<String?>((ref) => null);
+
+/// Loads JWT from secure storage and migrates/scrubs any legacy SharedPreferences token.
+Future<String?> preloadSecureToken(SharedPreferences prefs, TokenStore store) async {
+  const legacyKey = 'token';
+  var token = await store.read();
+  final legacy = prefs.getString(legacyKey);
+  if ((token == null || token.isEmpty) && legacy != null && legacy.isNotEmpty) {
+    await store.write(legacy);
+    token = legacy;
+  }
+  if (prefs.containsKey(legacyKey)) {
+    await prefs.remove(legacyKey);
+  }
+  return token;
+}
 
 /// Default backend address for each platform. Override in the app (login screen → Server)
 /// or at build time with --dart-define=API_URL=http://192.168.1.20:8000
@@ -49,9 +121,10 @@ class SessionNotifier extends Notifier<SessionState> {
   SessionState build() {
     final prefs = ref.read(prefsProvider);
     final rawUser = prefs.getString(_kUser);
+    final token = ref.read(initialTokenProvider) ?? prefs.getString(_kToken);
     return SessionState(
       serverUrl: prefs.getString(_kServer) ?? defaultServerUrl(),
-      token: prefs.getString(_kToken),
+      token: token,
       user: rawUser == null ? null : jsonDecode(rawUser) as Map<String, dynamic>,
     );
   }
@@ -70,10 +143,26 @@ class SessionNotifier extends Notifier<SessionState> {
     await _save(data as Map<String, dynamic>);
   }
 
+  Future<void> _clearImageCaches() async {
+    try {
+      PaintingBinding.instance.imageCache.clear();
+      PaintingBinding.instance.imageCache.clearLiveImages();
+    } catch (_) {}
+    try {
+      await CachedNetworkImageProvider.defaultCacheManager.emptyCache().timeout(const Duration(milliseconds: 500));
+    } catch (_) {}
+  }
+
   Future<void> _save(Map<String, dynamic> data) async {
+    final prevUserId = state.userId;
     final token = data['token'] as String;
     final user = Map<String, dynamic>.from(data['user'] as Map);
-    await _prefs.setString(_kToken, token);
+    final nextUserId = (user['id'] ?? '') as String;
+    if (prevUserId.isNotEmpty && prevUserId != nextUserId) {
+      await _clearImageCaches();
+    }
+    await ref.read(tokenStoreProvider).write(token);
+    await _prefs.remove(_kToken);
     await _prefs.setString(_kUser, jsonEncode(user));
     state = state.copyWith(token: token, user: user);
   }
@@ -94,6 +183,8 @@ class SessionNotifier extends Notifier<SessionState> {
   }
 
   Future<void> logout() async {
+    await _clearImageCaches();
+    await ref.read(tokenStoreProvider).delete();
     await _prefs.remove(_kToken);
     await _prefs.remove(_kUser);
     state = state.copyWith(clear: true);

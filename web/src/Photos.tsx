@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link } from "react-router-dom";
 import { Upload } from "lucide-react";
 import {
   base,
@@ -7,15 +7,12 @@ import {
   useTask,
   useData,
   post,
-  patch,
   del,
   Wait,
   http,
   Dialog,
   notify,
   date,
-  External,
-  maps,
   type Data,
 } from "./core";
 export function UploadPhotos({ t, day, index }: { t: Data; day?: number; index?: number }) {
@@ -57,7 +54,7 @@ export function UploadPhotos({ t, day, index }: { t: Data; day?: number; index?:
     >
       <Upload />
       <b>Drop photos here or choose files</b>
-      <small>Trip members can see uploaded photos and their location.</small>
+      <small>Uploads are private until you choose the audience in Review my uploads.</small>
       <div className="line">
         <input
           type="file"
@@ -99,12 +96,17 @@ export function UploadPhotos({ t, day, index }: { t: Data; day?: number; index?:
     </div>
   );
 }
+import { Media } from "./Pictures";
 export function Photos({ t }: { t: Data }) {
-  const q = useData<Data[]>(base(t) + "/photos"),
-    me = useData("/me"),
-    [index, set] = useState(-1),
-    p = q.data?.[index],
-    { busy, run } = useTask();
+  const path = base(t) + "/photos",
+    [review, toggle] = useState(false),
+    [page, setPage] = useState(0),
+    [index, set] = useState(-1);
+  const gallery = useData<Data[]>(review ? "" : path),
+    mine = useData(review ? path + "/review?status=all&limit=40&offset=" + 40 * page : ""),
+    { run, busy } = useTask();
+  const rows: Data[] = review ? mine.data?.items || [] : gallery.data || [],
+    p = rows[index];
   return (
     <section className="stack">
       <div className="spread">
@@ -114,193 +116,226 @@ export function Photos({ t }: { t: Data }) {
         </Link>
       </div>
       <UploadPhotos t={t} />
-      <Wait q={q} />
+      <div className="line">
+        <button className={review ? "soft" : ""} onClick={() => toggle(false)}>
+          Shared with me
+        </button>
+        <button
+          className={review ? "" : "soft"}
+          onClick={() => {
+            setPage(0);
+            toggle(true);
+          }}
+        >
+          Review my uploads ({t.pending_review_count || 0} pending)
+        </button>
+      </div>
+      <Wait q={review ? mine : gallery} />
+      {review && (
+        <p>Open a photo to choose who can see it. Select yourself to include it in your own album.</p>
+      )}
       <div className="gallery">
-        {q.data?.map((x, i) => (
-          <button className="bare" key={x.id} onClick={() => set(i)}>
-            <img loading="lazy" alt={x.caption || "Photo by " + x.user.name} src={x.thumb_url || x.url} />
-          </button>
+        {rows.map((x, i) => (
+          <div key={x.id}>
+            <button className="bare" onClick={() => set(i)}>
+              <Media src={x.thumb_url || x.url} alt={x.caption || "Photo by " + x.user.name} />
+            </button>
+            {review && (
+              <small>
+                {x.state} · {x.recipient_ids.length} selected
+              </small>
+            )}
+          </div>
         ))}
       </div>
+      {review && (
+        <div className="line">
+          <button disabled={!page} onClick={() => setPage(page - 1)}>
+            Previous page
+          </button>
+          <button
+            disabled={!mine.data || mine.data.total <= (page + 1) * 40}
+            onClick={() => setPage(page + 1)}
+          >
+            Next page
+          </button>
+        </div>
+      )}
       {p && (
         <Dialog title={p.place_name || "Photo by " + p.user.name} close={() => set(-1)}>
-          <img className="full" src={p.url} alt={p.caption} />
+          <Media className="full" src={p.url} alt={p.caption || p.place_name} />
           <div className="spread">
-            <External url={new URL(p.url, location.origin).href}>Open original ↗</External>
             <button disabled={!index} onClick={() => set(index - 1)}>
               Previous
             </button>
-            <span>
-              {index + 1} / {q.data!.length}
-            </span>
-            <button disabled={index === q.data!.length - 1} onClick={() => set(index + 1)}>
+            {index + 1} / {rows.length}
+            <button disabled={index === rows.length - 1} onClick={() => set(index + 1)}>
               Next
             </button>
           </div>
           <p>
-            {date(p.taken_at)} · {p.user.name} · Location from {p.location_source}
+            {date(p.taken_at)} · {p.user.name} · {p.caption}
           </p>
-          {p.lat && <External url={maps(p)}>View location</External>}
-          <form
-            className="line"
-            key={p.id}
-            onSubmit={(e) => {
-              const v = fields(e);
-              run(() => patch("/photos/" + p.id, v), "Caption saved");
-            }}
-          >
-            <input name="caption" defaultValue={p.caption} placeholder="Caption" maxLength={400} />
-            <button disabled={busy}>Save</button>
-            {(p.user.id === me.data?.id || t.my_role === "owner") && (
-              <button
-                type="button"
-                className="danger"
-                onClick={() =>
-                  confirm("Delete this photo?") &&
-                  run(async () => {
-                    await del("/photos/" + p.id);
-                    set(-1);
-                  })
-                }
-              >
-                Delete
-              </button>
-            )}
-          </form>
+          {review && (
+            <form
+              className="stack"
+              key={p.id}
+              onSubmit={(e) => {
+                const recipient_ids = new FormData(e.currentTarget).getAll("recipient");
+                const v = fields(e);
+                run(async () => {
+                  await http.put(path + "/" + p.id + "/audience", {
+                    recipient_ids,
+                    category: recipient_ids.length ? v.category : "private",
+                    expected_version: p.version,
+                    caption: v.caption,
+                    export_allowed: !!recipient_ids.length && !!v.export,
+                  });
+                  set(-1);
+                }, "Visibility saved");
+              }}
+            >
+              <label>
+                Caption
+                <input name="caption" maxLength={400} defaultValue={p.caption} />
+              </label>
+              <label>
+                Category
+                <select
+                  name="category"
+                  defaultValue={["unreviewed", "private"].includes(p.category) ? "people" : p.category}
+                >
+                  {["people", "group", "scenery", "document"].map((k) => (
+                    <option key={k}>{k}</option>
+                  ))}
+                </select>
+              </label>
+              <strong>Who can view this photo?</strong>
+              <div className="line">
+                {t.members.map((m: Data) => (
+                  <label className="check" key={m.id}>
+                    <input
+                      type="checkbox"
+                      name="recipient"
+                      value={m.id}
+                      defaultChecked={p.recipient_ids.includes(m.id)}
+                    />
+                    {m.name}
+                  </label>
+                ))}
+              </div>
+              <small>Leave everyone unchecked to keep this upload private.</small>
+              <label className="check">
+                <input name="export" type="checkbox" defaultChecked={p.export_allowed} />
+                Allow PDF export by selected travellers
+              </label>
+              <div className="line">
+                <button disabled={busy}>Save visibility</button>
+                <button
+                  className="danger"
+                  type="button"
+                  disabled={busy}
+                  onClick={() =>
+                    confirm("Delete this upload?") &&
+                    run(async () => {
+                      await del("/photos/" + p.id);
+                      set(-1);
+                    })
+                  }
+                >
+                  Delete
+                </button>
+              </div>
+            </form>
+          )}
         </Dialog>
       )}
     </section>
   );
 }
 export function Albums({ t }: { t: Data }) {
-  const [params, navigate] = useSearchParams(),
-    id = params.get("album") || "",
-    set = (value: string) => navigate(value ? { album: value } : {}),
-    path = base(t) + "/albums",
-    q = useData<Data[]>(path, (rows) =>
-      rows?.some((a) => ["working", "queued"].includes(a.status)) ? 6000 : false,
-    ),
-    detail = useData(id ? "/albums/" + encodeURIComponent(id) : ""),
-    { busy, run } = useTask(),
-    album = detail.data?.album;
-  if (id)
-    return (
-      <section className="stack">
-        <div className="spread noPrint">
-          <button className="soft" onClick={() => set("")}>
-            ← Albums
-          </button>
-          {album && (
-            <div className="line">
-              <button
-                className="soft"
-                onClick={() => {
-                  const viewer = document.querySelector<HTMLElement>(".album");
-                  if (viewer?.requestFullscreen)
-                    void viewer.requestFullscreen().catch(() => notify("Full screen unavailable"));
-                }}
-              >
-                Full screen
-              </button>
-              <button
-                className="soft"
-                onClick={() =>
-                  run(
-                    () => navigator.clipboard.writeText(location.href),
-                    "Link copied for trip members",
-                    false,
-                  )
-                }
-              >
-                Copy member link
-              </button>
-              <button onClick={() => window.print()}>Print / Save PDF</button>
-            </div>
-          )}
-        </div>
-        <Wait q={detail} />
-        {album && (
-          <div className="album stack">
-            <button className="leaveFull" onClick={() => document.exitFullscreen()}>
-              Exit full screen
-            </button>
-            <h1>{detail.data?.title}</h1>
-            <p>{detail.data?.subtitle}</p>
-            {album.cover && <img className="banner" src={album.cover.url} alt="Album cover" />}
-            {album.chapters.map((c: Data, i: number) => (
-              <article className="stack" key={i}>
-                <small>
-                  Chapter {i + 1} · {c.place} · {date(c.date)}
-                </small>
-                <h2>{c.title}</h2>
-                <p>{c.story}</p>
-                <div className="grid">
-                  {c.photos.map((p: Data) => (
-                    <figure key={p.id}>
-                      <img src={p.url} alt={p.caption} />
-                      <figcaption>
-                        {p.caption} · {p.by}
-                      </figcaption>
-                    </figure>
-                  ))}
-                </div>
-              </article>
-            ))}
-          </div>
-        )}
-      </section>
+  const path = base(t) + "/album/me",
+    q = useData(path, (d) => (["queued", "working", "stale"].includes(d?.state) ? 5000 : false)),
+    a = q.data,
+    album = a?.manifest,
+    { run, busy } = useTask();
+  const [id, set] = useState(""),
+    pdf = useData(id ? "/album-exports/" + id : "", (d) =>
+      d && !["ready", "failed", "revoked"].includes(d.status) ? 4000 : false,
     );
-  const running = q.data?.some((a) => ["working", "queued"].includes(a.status));
   return (
     <section className="stack">
       <h2>AI albums</h2>
-      <p>Turn the group’s best photos into chapters with stories and captions.</p>
-      <div className="line">
-        <button
-          disabled={busy || running}
-          onClick={() =>
-            run(async () => {
-              await post(path);
-            }, "Album generation started")
-          }
-        >
-          Generate album
-        </button>
-        <Link to={base(t) + "/photos"} className="link">
-          Add photos
-        </Link>
-      </div>
       <Wait q={q} />
-      {q.data?.map((a) => (
-        <article key={a.id} className="stack panel">
-          {a.cover && <img className="banner" src={a.cover.thumb_url} alt="" />}
-          <h3>{a.title || "Your travel album"}</h3>
-          {a.status === "ready" ? (
+      {a && (
+        <>
+          <h3>My Yaadein album</h3>
+          <p>
+            {a.stage} · {a.visible_count} visible photos · {a.exportable_count} available for PDF
+          </p>
+          {a.error && <p>{a.error}</p>}
+          <div className="line">
+            <Link className="link" to={base(t) + "/photos"}>
+              Review photos
+            </Link>
+            {a.trip_status === "ended" && !["working", "queued"].includes(a.state) && (
+              <button disabled={busy} onClick={() => run(() => post(path + "/retry"), "Album queued")}>
+                Rebuild album
+              </button>
+            )}
+            {album && a.exportable_count > 0 && (
+              <button disabled={busy} onClick={() => run(async () => set((await post(path + "/export")).id))}>
+                Prepare PDF
+              </button>
+            )}
+          </div>
+          <Wait q={pdf} />
+          {pdf.data?.download_url ? (
             <button
-              onClick={() => {
-                set(a.id);
-              }}
+              onClick={() =>
+                run(
+                  async () => {
+                    const r = await http.get("/album-exports/" + id + "/pdf", { responseType: "blob" });
+                    const link = document.createElement("a");
+                    link.href = URL.createObjectURL(r.data);
+                    link.download = "Safar-Yaadein.pdf";
+                    link.click();
+                    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+                  },
+                  "",
+                  false,
+                )
+              }
             >
-              Read {a.chapter_count} chapters
+              Download PDF
             </button>
-          ) : a.status === "failed" ? (
-            <p>{a.error}</p>
           ) : (
-            <>
-              <progress max={100} value={a.progress} />
-              {a.stage} · {a.progress}%
-            </>
+            pdf.data && <p>PDF · {pdf.data.error || pdf.data.status}</p>
           )}
-          {t.my_role === "owner" && (
-            <button
-              className="soft"
-              onClick={() => confirm("Delete album?") && run(() => del("/albums/" + a.id))}
-            >
-              Delete album
-            </button>
+          {album && (
+            <div className="album stack">
+              <h3>{album.cover?.title || a.trip_title}</h3>
+              {album.cover?.url && <Media src={album.cover.url} alt="Album cover" />}
+              {album.chapters?.map((c: Data, i: number) => (
+                <article className="stack" key={i}>
+                  <h3>{c.title}</h3>
+                  <p>{c.story}</p>
+                  <div className="grid">
+                    {c.photos.map((p: Data) => (
+                      <figure key={p.photo_id}>
+                        <Media src={p.url} alt={p.caption} />
+                        <figcaption>
+                          {p.caption} · {p.by}
+                        </figcaption>
+                      </figure>
+                    ))}
+                  </div>
+                </article>
+              ))}
+            </div>
           )}
-        </article>
-      ))}
+        </>
+      )}
     </section>
   );
 }

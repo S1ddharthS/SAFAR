@@ -181,3 +181,41 @@ class InsertStopIn(BaseModel):
     lat: float
     lon: float
     group: str = Field(default="worth", pattern="^(worth|food|practical)$")
+
+
+class AudienceIn(BaseModel):
+    recipient_ids: list[str] = Field(default_factory=list, max_length=100)
+    category: Literal["people", "group", "scenery", "document", "private", "unreviewed"] = "people"
+    export_allowed: bool = False
+    expected_version: int | None = Field(default=None, ge=1)
+    reason: str | None = Field(default=None, max_length=32)
+    caption: str | None = Field(default=None, max_length=400)
+
+
+class BulkAudienceIn(BaseModel):
+    photo_ids: list[str] = Field(min_length=1, max_length=100)
+    recipient_ids: list[str] = Field(default_factory=list, max_length=100)
+    category: Literal["people", "group", "scenery", "document", "private", "unreviewed"] = "people"
+    export_allowed: bool = False
+    expected_versions: dict[str, int] = Field(default_factory=dict)
+    reason: str | None = Field(default=None, max_length=32)
+
+
+class FeedbackIn(BaseModel):
+    action: Literal["hide", "unhide", "wrong_tag", "request_review", "favorite", "unfavorite"]
+    note: str = Field(default="", max_length=400)
+
+
+class AlbumPatchIn(BaseModel):
+    style: Literal["", "pine_paper", "ocean_sand", "ink_amber"] | None = None
+    cover_photo_id: str | None = None
+    clear_cover: bool = False
+    manual_order: list[str] | None = Field(default=None, max_length=500)
+
+
+class AlbumLinkIn(BaseModel):
+    rotate: bool = False
+
+
+class AlbumExportIn(BaseModel):
+    allow_cloud_text: bool = False

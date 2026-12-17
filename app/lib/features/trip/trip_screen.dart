@@ -9,6 +9,7 @@ import '../../core/session.dart';
 import '../../core/widgets.dart';
 import '../notifications/notifications_screen.dart' show CountBadge;
 import '../planner/plan_view.dart';
+import 'face_match_sheet.dart';
 import 'invite_widgets.dart';
 import '../planner/trip_type.dart';
 
@@ -47,15 +48,41 @@ class _Workspace extends ConsumerStatefulWidget {
 
 class _WorkspaceState extends ConsumerState<_Workspace> {
   _Section _section = _Section.overview;
+  bool _checkedJoinNotice = false;
 
   Json get trip => widget.trip;
   String get id => trip['id'] as String;
   bool get isOwner => trip['my_role'] == 'owner';
 
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _maybeShowJoinPrivacy());
+  }
+
+  Future<void> _maybeShowJoinPrivacy() async {
+    if (!mounted || _checkedJoinNotice || isOwner || trip['my_role'] == null) return;
+    _checkedJoinNotice = true;
+    try {
+      final userId = ref.read(sessionProvider).userId;
+      if (userId.isEmpty) return;
+      final prefs = ref.read(prefsProvider);
+      if (prefs.getBool(joinPrivacySeenKey(userId, id)) == true) return;
+      await showJoinAlbumPrivacySheet(
+        context,
+        ref,
+        tripId: id,
+        tripTitle: '${trip['title'] ?? 'this trip'}',
+      );
+    } catch (_) {}
+  }
+
   Future<void> _refresh() async {
     ref.invalidate(tripProvider(id));
-    ref.invalidate(photosProvider(id));
-    ref.invalidate(albumsProvider(id));
+    ref.invalidate(myGalleryProvider((tripId: id, filter: 'all')));
+    ref.invalidate(photoReviewProvider((tripId: id, status: 'pending')));
+    ref.invalidate(photoReviewProvider((tripId: id, status: 'all')));
+    ref.invalidate(myAlbumProvider(id));
     ref.invalidate(matchesProvider(id));
     ref.invalidate(proposalsProvider(id));
     ref.invalidate(balancesProvider(id));
@@ -103,83 +130,88 @@ class _WorkspaceState extends ConsumerState<_Workspace> {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.safar;
     return Scaffold(
-      body: RefreshIndicator(
-        onRefresh: _refresh,
-        child: CustomScrollView(
-          physics: const AlwaysScrollableScrollPhysics(),
-          slivers: [
-            SliverAppBar(
-              pinned: true,
-              leading: const SafarBackButton(),
-              title: Text('${trip['title']}', maxLines: 1, overflow: TextOverflow.ellipsis),
-              actions: [
-                if (!isSolo(trip)) IconButton(
-                  tooltip: 'Trip chat',
-                  onPressed: () async {
-                    await context.push('/trip/$id/chat');
-                    ref.invalidate(tripProvider(id));
-                  },
-                  icon: CountBadge(
-                    count: trip['unread_messages'] as int? ?? 0,
-                    child: const Icon(Icons.forum_outlined),
-                  ),
-                ),
-                IconButton(
-                  tooltip: 'AI assistant',
-                  onPressed: () => context.push('/trip/$id/assistant'),
-                  icon: const Icon(Icons.auto_awesome_outlined),
-                ),
-                if (!isSolo(trip)) IconButton(
-                  tooltip: 'Invite friends',
-                  onPressed: () => shareInvite(context, ref, id),
-                  icon: const Icon(Icons.person_add_alt_1_outlined),
-                ),
-                PopupMenuButton<String>(
-                  onSelected: (v) => v == 'settings' ? _editSettings() : _leaveOrDelete(),
-                  itemBuilder: (_) => [
-                    if (isOwner) const PopupMenuItem(value: 'settings', child: Text('Trip settings')),
-                    PopupMenuItem(value: 'leave', child: Text(isOwner ? 'Delete trip' : 'Leave trip')),
-                  ],
-                ),
-                const SizedBox(width: 4),
-              ],
-            ),
-            SliverPadding(
-              padding: const EdgeInsets.fromLTRB(18, 4, 18, 36),
-              sliver: SliverList.list(children: [
-                _HeaderBanner(trip: trip),
-                const SizedBox(height: 14),
-                SafarSegmentedBar<_Section>(
-                  selected: _section,
-                  onSelected: (s) => setState(() => _section = s),
-                  items: [
-                    const SafarTabItem(value: _Section.overview, label: 'Overview', icon: Icons.dashboard_outlined),
-                    const SafarTabItem(value: _Section.plan, label: 'Plan', icon: Icons.calendar_month_outlined),
-                    isSolo(trip)
-                        ? const SafarTabItem(value: _Section.people, label: 'Me', icon: Icons.person_pin_outlined)
-                        : const SafarTabItem(value: _Section.people, label: 'People', icon: Icons.group_outlined),
-                    const SafarTabItem(value: _Section.spend, label: 'Spend', icon: Icons.account_balance_wallet_outlined),
-                    const SafarTabItem(value: _Section.memories, label: 'Memories', icon: Icons.auto_stories_outlined),
-                  ],
-                ),
-                const SizedBox(height: 18),
-                AnimatedSwitcher(
-                  duration: const Duration(milliseconds: 200),
-                  child: KeyedSubtree(
-                    key: ValueKey(_section),
-                    child: switch (_section) {
-                      _Section.overview => _OverviewSection(trip: trip, onSection: (s) => setState(() => _section = s)),
-                      _Section.plan => _PlanSection(trip: trip),
-                      _Section.people => isSolo(trip) ? _SoloSection(trip: trip) : _PeopleSection(trip: trip),
-                      _Section.spend => _SpendSection(trip: trip),
-                      _Section.memories => _MemoriesSection(trip: trip),
+      body: ThreeUiBackdrop(
+        intensity: ThreeUiBackdropIntensity.subtle,
+        child: RefreshIndicator(
+          onRefresh: _refresh,
+          child: CustomScrollView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            slivers: [
+              SliverAppBar(
+                pinned: true,
+                backgroundColor: palette.paper.withValues(alpha: 0.85),
+                leading: const SafarBackButton(),
+                title: Text('${trip['title']}', maxLines: 1, overflow: TextOverflow.ellipsis),
+                actions: [
+                  if (!isSolo(trip)) IconButton(
+                    tooltip: 'Trip chat',
+                    onPressed: () async {
+                      await context.push('/trip/$id/chat');
+                      ref.invalidate(tripProvider(id));
                     },
+                    icon: CountBadge(
+                      count: trip['unread_messages'] as int? ?? 0,
+                      child: const Icon(Icons.forum_outlined),
+                    ),
                   ),
-                ),
-              ]),
-            ),
-          ],
+                  IconButton(
+                    tooltip: 'AI assistant',
+                    onPressed: () => context.push('/trip/$id/assistant'),
+                    icon: const Icon(Icons.auto_awesome_outlined),
+                  ),
+                  if (!isSolo(trip)) IconButton(
+                    tooltip: 'Invite friends',
+                    onPressed: () => shareInvite(context, ref, id),
+                    icon: const Icon(Icons.person_add_alt_1_outlined),
+                  ),
+                  PopupMenuButton<String>(
+                    onSelected: (v) => v == 'settings' ? _editSettings() : _leaveOrDelete(),
+                    itemBuilder: (_) => [
+                      if (isOwner) const PopupMenuItem(value: 'settings', child: Text('Trip settings')),
+                      PopupMenuItem(value: 'leave', child: Text(isOwner ? 'Delete trip' : 'Leave trip')),
+                    ],
+                  ),
+                  const SizedBox(width: 4),
+                ],
+              ),
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(18, 4, 18, 36),
+                sliver: SliverList.list(children: [
+                  _HeaderBanner(trip: trip),
+                  const SizedBox(height: 14),
+                  SafarSegmentedBar<_Section>(
+                    selected: _section,
+                    onSelected: (s) => setState(() => _section = s),
+                    items: [
+                      const SafarTabItem(value: _Section.overview, label: 'Overview', icon: Icons.dashboard_outlined),
+                      const SafarTabItem(value: _Section.plan, label: 'Plan', icon: Icons.calendar_month_outlined),
+                      isSolo(trip)
+                          ? const SafarTabItem(value: _Section.people, label: 'Me', icon: Icons.person_pin_outlined)
+                          : const SafarTabItem(value: _Section.people, label: 'People', icon: Icons.group_outlined),
+                      const SafarTabItem(value: _Section.spend, label: 'Spend', icon: Icons.account_balance_wallet_outlined),
+                      const SafarTabItem(value: _Section.memories, label: 'Memories', icon: Icons.auto_stories_outlined),
+                    ],
+                  ),
+                  const SizedBox(height: 18),
+                  AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 200),
+                    child: KeyedSubtree(
+                      key: ValueKey(_section),
+                      child: switch (_section) {
+                        _Section.overview => _OverviewSection(trip: trip, onSection: (s) => setState(() => _section = s)),
+                        _Section.plan => _PlanSection(trip: trip),
+                        _Section.people => isSolo(trip) ? _SoloSection(trip: trip) : _PeopleSection(trip: trip),
+                        _Section.spend => _SpendSection(trip: trip),
+                        _Section.memories => _MemoriesSection(trip: trip),
+                      },
+                    ),
+                  ),
+                ]),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -276,22 +308,32 @@ class _OverviewSection extends ConsumerWidget {
     final plan = trip['plan'] as Map?;
     final days = (plan?['days'] as List?)?.length ?? 0;
     final photos = trip['photo_count'] as int? ?? 0;
+    final pendingReview = trip['pending_review_count'] as int? ?? 0;
+    final flaggedReview = trip['flagged_review_count'] as int? ?? 0;
+    final reviewTotal = pendingReview + flaggedReview;
     final budget = (plan?['budget_breakdown'] as Map?)?['total'] as num? ?? trip['budget'] as num?;
-    final albums = ref.watch(albumsProvider(id)).valueOrNull ?? const [];
-    final readyAlbums = albums.where((a) => a['status'] == 'ready').length;
+    final album = ref.watch(myAlbumProvider(id)).valueOrNull;
+    final albumReady = album?['state'] == 'ready';
 
     final (nextTitle, nextReason, nextIcon, nextRoute) = plan == null
         ? ('Generate your plan', 'AI builds stays, places, food and costs for each day', Icons.auto_awesome_outlined, 'plan')
-        : photos == 0
+        : reviewTotal > 0
             ? (
-                'Add your trip photos',
-                isSolo(trip) ? 'Places are read from each photo automatically' : 'Everyone in the trip can upload; location is read automatically',
-                Icons.add_photo_alternate_outlined,
-                'photos',
+                'Review $reviewTotal uploaded photo${reviewTotal == 1 ? '' : 's'}',
+                'Confirm who can see them before they appear in any personal album',
+                Icons.fact_check_outlined,
+                'review',
               )
-            : readyAlbums == 0
-                ? ('Create the AI album', '$photos photos ready to become a story', Icons.auto_stories_outlined, 'albums')
-                : ('Share your album', 'Export it as a PDF photo book', Icons.ios_share_outlined, 'albums');
+            : photos == 0
+                ? (
+                    'Add your trip photos',
+                    isSolo(trip) ? 'Places are read from each photo automatically' : 'Upload photos, then pick who can see each shot',
+                    Icons.add_photo_alternate_outlined,
+                    'photos',
+                  )
+                : !albumReady
+                    ? ('Open your Yaadein album', '$photos shared photos ready for your story', Icons.auto_stories_outlined, 'album')
+                    : ('Share your Yaadein album', 'View your book, switch presets, or export PDF', Icons.ios_share_outlined, 'album');
 
     final pendingRequests = trip['my_role'] == 'owner'
         ? (ref.watch(joinRequestsProvider(id)).valueOrNull ?? const []).where((r) => r['status'] == 'pending').length
@@ -375,7 +417,7 @@ class _OverviewSection extends ConsumerWidget {
           child: StatTile(
             label: 'Photos',
             value: '$photos',
-            hint: readyAlbums == 0 ? 'No album yet' : '$readyAlbums album(s)',
+            hint: albumReady ? 'Yaadein album ready' : 'No album yet',
             icon: Icons.photo_library_outlined,
             onTap: () => onSection(_Section.memories),
           ),
@@ -399,15 +441,18 @@ class _OverviewSection extends ConsumerWidget {
       SafarActionTile(
         icon: Icons.photo_library_outlined,
         label: 'Trip photos',
-        caption: 'Upload from your gallery or camera',
+        caption: reviewTotal > 0
+            ? '$reviewTotal awaiting your audience review · Tap to browse & upload'
+            : 'Upload from your gallery or camera',
+        trailing: reviewTotal > 0 ? StatusChip('$reviewTotal review', tone: flaggedReview > 0 ? ChipTone.rose : ChipTone.ember) : null,
         onTap: () => context.push('/trip/$id/photos'),
       ),
       const SizedBox(height: 10),
       SafarActionTile(
         icon: Icons.auto_stories_outlined,
-        label: 'AI albums',
-        caption: 'Chapters, captions and a PDF photo book',
-        onTap: () => context.push('/trip/$id/albums'),
+        label: 'Yaadein album',
+        caption: 'Your permission-filtered story, gallery and PDF book',
+        onTap: () => context.push('/trip/$id/album'),
       ),
       const SizedBox(height: 22),
       const SectionHeader(eyebrow: 'On the trip', title: 'Travel tools'),
@@ -596,11 +641,28 @@ class _MemoriesSection extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final id = trip['id'] as String;
-    final photos = ref.watch(photosProvider(id)).valueOrNull ?? const [];
-    final albums = (ref.watch(albumsProvider(id)).valueOrNull ?? const []).where((a) => a['status'] == 'ready').toList();
+    final gallery = ref.watch(myGalleryProvider((tripId: id, filter: 'all'))).valueOrNull;
+    final photos = ((gallery?['items'] as List?) ?? const []).map((e) => Json.from(e as Map)).toList();
+    final album = ref.watch(myAlbumProvider(id)).valueOrNull;
+    final pendingReview = trip['pending_review_count'] as int? ?? 0;
+    final flaggedReview = trip['flagged_review_count'] as int? ?? 0;
+    final needReview = pendingReview + flaggedReview;
+    final albumState = '${album?['state'] ?? 'empty'}';
+    final chapters = ((album?['manifest'] as Map?)?['chapters'] as List?)?.length ?? 0;
+
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      if (needReview > 0) ...[
+        SafarActionTile(
+          icon: Icons.fact_check_outlined,
+          label: 'Review $needReview photo${needReview == 1 ? '' : 's'} you uploaded',
+          caption: 'Pick who can see them before they join any album',
+          trailing: StatusChip('$needReview', tone: flaggedReview > 0 ? ChipTone.rose : ChipTone.ember),
+          onTap: () => context.push('/trip/$id/review'),
+        ),
+        const SizedBox(height: 14),
+      ],
       SectionHeader(
-        eyebrow: 'Shared pool',
+        eyebrow: 'Shared with you',
         title: '${photos.length} photos',
         action: photos.isEmpty ? null : 'See all',
         onAction: () => context.push('/trip/$id/photos'),
@@ -609,7 +671,7 @@ class _MemoriesSection extends ConsumerWidget {
         SafarActionTile(
           icon: Icons.add_photo_alternate_outlined,
           label: 'Upload trip photos',
-          caption: 'Everyone in the trip can add theirs',
+          caption: 'Upload shots and confirm who can see each one',
           onTap: () => context.push('/trip/$id/photos'),
         )
       else
@@ -622,14 +684,14 @@ class _MemoriesSection extends ConsumerWidget {
             mainAxisSpacing: 6,
             crossAxisSpacing: 6,
             children: [
-              for (final p in photos.take(6)) NetImage('${p['thumb_url']}', borderRadius: BorderRadius.circular(12)),
+              for (final p in photos.take(6)) NetImage('${p['thumb_url'] ?? ''}', borderRadius: BorderRadius.circular(12)),
             ],
           ),
         ),
       const SizedBox(height: 18),
-      const SectionHeader(eyebrow: 'AI', title: 'Albums'),
+      const SectionHeader(eyebrow: 'Yaadein', title: 'Your personal album'),
       SafarCard(
-        onTap: () => context.push('/trip/$id/albums'),
+        onTap: () => context.push('/trip/$id/album'),
         color: context.safar.emberSoft.withValues(alpha: 0.5),
         borderColor: context.safar.ember.withValues(alpha: 0.3),
         padding: const EdgeInsets.all(14),
@@ -639,23 +701,23 @@ class _MemoriesSection extends ConsumerWidget {
           const SizedBox(width: 12),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(albums.isEmpty ? 'Generate an AI album' : 'Make a new album', style: context.texts.titleSmall),
-              Text('Chapters by day & place, best shots, AI captions',
-                  maxLines: 1, overflow: TextOverflow.ellipsis, style: context.texts.bodySmall),
+              Text(
+                albumState == 'ready' ? '${album?['title'] ?? trip['title']}' : 'Open your Yaadein album',
+                style: context.texts.titleSmall,
+              ),
+              Text(
+                albumState == 'ready'
+                    ? '$chapters chapters • Story, Gallery, presets & PDF export'
+                    : '${album?['empty_reason'] ?? 'Built privately from photos shared with you'}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: context.texts.bodySmall,
+              ),
             ]),
           ),
           Icon(Icons.chevron_right, size: 18, color: context.safar.ember),
         ]),
       ),
-      for (final a in albums) ...[
-        const SizedBox(height: 10),
-        SafarActionTile(
-          icon: Icons.menu_book_outlined,
-          label: '${a['title']}',
-          caption: '${a['chapter_count']} chapters',
-          onTap: () => context.push('/album/${a['id']}'),
-        ),
-      ],
     ]);
   }
 }
@@ -826,10 +888,12 @@ class _SoloSection extends ConsumerWidget {
           const SizedBox(height: 12),
           Row(children: [
             Expanded(
-              child: FilledButton.icon(
+              child: ThreeTactileButton(
+                height: 46,
+                accent: palette.jade,
                 onPressed: () => context.push('/trip/$id/safety'),
-                icon: const Icon(Icons.check_circle_outline, size: 18),
-                label: Text(contacts == 0 ? 'Set up safety' : 'I\'m safe'),
+                icon: Icons.check_circle_outline,
+                label: contacts == 0 ? 'Set up safety' : 'I\'m safe',
               ),
             ),
           ]),
@@ -1077,7 +1141,9 @@ class _PublicPreview extends ConsumerWidget {
           itemBuilder: (_) => const [PopupMenuItem(value: 'report', child: Text('Report host'))],
         ),
       ]),
-      body: ListView(padding: const EdgeInsets.fromLTRB(18, 4, 18, 28), children: [
+      body: ThreeUiBackdrop(
+        intensity: ThreeUiBackdropIntensity.subtle,
+        child: ListView(padding: const EdgeInsets.fromLTRB(18, 4, 18, 28), children: [
         HeroPanel(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             if ('${trip['cover_url'] ?? ''}'.isNotEmpty) ...[
@@ -1147,18 +1213,19 @@ class _PublicPreview extends ConsumerWidget {
           text: 'The host approves every request. Only members can see the trip\'s photos.',
           icon: Icons.shield_outlined,
         ),
-      ]),
+      ])),
       bottomNavigationBar: SafeArea(
         child: Padding(
           padding: const EdgeInsets.fromLTRB(18, 8, 18, 12),
           child: status == 'pending'
-              ? const FilledButton(onPressed: null, child: Text('Request sent · waiting for host'))
+              ? const ThreeGlassButton(expand: true, onPressed: null, label: 'Request sent · waiting for host')
               : status == 'declined'
-                  ? const FilledButton(onPressed: null, child: Text('The host declined your request'))
-                  : FilledButton.icon(
+                  ? const ThreeGlassButton(expand: true, onPressed: null, label: 'The host declined your request')
+                  : ThreeGradientPillButton(
+                      expand: true,
                       onPressed: seats > 0 ? () => _request(context, ref) : null,
-                      icon: const Icon(Icons.waving_hand_outlined, size: 18),
-                      label: Text(seats > 0 ? 'Request to join' : 'Trip is full'),
+                      icon: Icons.waving_hand_outlined,
+                      label: seats > 0 ? 'Request to join' : 'Trip is full',
                     ),
         ),
       ),

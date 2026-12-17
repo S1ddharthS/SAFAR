@@ -441,10 +441,15 @@ class PlanMap extends StatelessWidget {
         message: 'Locations appear once the plan has coordinates.',
       );
     }
-    final camera = points.length == 1
+    final distinct = points.map((p) => '${p.latitude.toStringAsFixed(4)},${p.longitude.toStringAsFixed(4)}').toSet();
+    final camera = distinct.length < 2
         ? MapOptions(initialCenter: points.first, initialZoom: 12)
         : MapOptions(
-            initialCameraFit: CameraFit.bounds(bounds: LatLngBounds.fromPoints(points), padding: const EdgeInsets.all(40)),
+            initialCameraFit: CameraFit.bounds(
+              bounds: LatLngBounds.fromPoints(points),
+              padding: const EdgeInsets.all(40),
+              maxZoom: 16,
+            ),
           );
     return Stack(children: [
       FlutterMap(

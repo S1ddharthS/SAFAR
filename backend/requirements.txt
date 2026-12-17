@@ -12,6 +12,9 @@ psycopg[binary]>=3.2
 numpy>=1.26
 opencv-python-headless>=4.10
 open_clip_torch>=2.26
+alembic>=1.13
+fpdf2>=2.8
+cryptography>=43.0
 pytest>=8.0
 
 # GPU: install the CUDA build of PyTorch first, e.g.

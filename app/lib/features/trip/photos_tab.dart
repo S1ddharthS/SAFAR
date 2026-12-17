@@ -4,6 +4,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
+import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 
@@ -25,8 +26,21 @@ class _PhotosTabState extends ConsumerState<PhotosTab> {
   double? _progress;
   String _status = '';
   CancelToken? _cancel;
+  String _filter = 'all';
 
   String get _id => widget.trip['id'] as String;
+
+  ({String tripId, String filter}) get _galleryKey => (tripId: _id, filter: _filter);
+
+  void _invalidateAll() {
+    ref.invalidate(myGalleryProvider(_galleryKey));
+    ref.invalidate(myGalleryProvider((tripId: _id, filter: 'all')));
+    ref.invalidate(photosProvider(_id));
+    ref.invalidate(photoReviewProvider((tripId: _id, status: 'pending')));
+    ref.invalidate(photoReviewProvider((tripId: _id, status: 'all')));
+    ref.invalidate(tripProvider(_id));
+    ref.invalidate(myAlbumProvider(_id));
+  }
 
   Future<Position?> _currentPosition() async {
     try {
@@ -68,7 +82,6 @@ class _PhotosTabState extends ConsumerState<PhotosTab> {
     final meta = <Map<String, dynamic>>[];
     for (final f in files) {
       form.files.add(MapEntry('files', MultipartFile.fromBytes(await f.readAsBytes(), filename: f.name)));
-      // Camera shots: we know exactly when and where they were taken.
       meta.add(fromCamera && position != null
           ? {'lat': position.latitude, 'lon': position.longitude, 'taken_at': now.toIso8601String()}
           : {});
@@ -96,14 +109,15 @@ class _PhotosTabState extends ConsumerState<PhotosTab> {
       ) as Map;
       final uploaded = (res['uploaded'] as List).length;
       final skipped = (res['skipped'] as List);
-      ref.invalidate(photosProvider(_id));
-      ref.invalidate(tripProvider(_id));
-      if (mounted) {
-        toast(
-          context,
-          '$uploaded uploaded · ${res['with_gps']} with location'
-          '${skipped.isNotEmpty ? ' · ${skipped.length} skipped (${(skipped.first as Map)['reason']})' : ''}',
-        );
+      _invalidateAll();
+      if (!mounted) return;
+      toast(
+        context,
+        '$uploaded uploaded · review who can see them'
+        '${skipped.isNotEmpty ? ' · ${skipped.length} skipped (${(skipped.first as Map)['reason']})' : ''}',
+      );
+      if (uploaded > 0) {
+        await context.push('/trip/$_id/review');
       }
     } catch (e) {
       if (mounted) toast(context, e.toString(), error: true);
@@ -115,7 +129,27 @@ class _PhotosTabState extends ConsumerState<PhotosTab> {
   Future<void> _delete(Json photo) async {
     try {
       await ref.read(apiProvider).delete('/photos/${photo['id']}');
-      ref.invalidate(photosProvider(_id));
+      _invalidateAll();
+      if (mounted) toast(context, 'Photo deleted');
+    } catch (e) {
+      if (mounted) toast(context, e.toString(), error: true);
+    }
+  }
+
+  Future<void> _sendFeedback(Json photo, String action) async {
+    try {
+      await ref.read(apiProvider).post('/photos/${photo['id']}/feedback', data: {'action': action});
+      _invalidateAll();
+      if (!mounted) return;
+      final msg = switch (action) {
+        'favorite' => 'Added to favorites',
+        'unfavorite' => 'Removed from favorites',
+        'hide' => 'Hidden from your personal view',
+        'unhide' => 'Restored to your gallery',
+        'wrong_tag' => 'Photo paused and sent back to uploader',
+        _ => 'Updated',
+      };
+      toast(context, msg);
     } catch (e) {
       if (mounted) toast(context, e.toString(), error: true);
     }
@@ -123,14 +157,20 @@ class _PhotosTabState extends ConsumerState<PhotosTab> {
 
   void _open(Json photo) {
     final myId = ref.read(sessionProvider).userId;
-    final canDelete = photo['user']['id'] == myId || widget.trip['my_role'] == 'owner';
+    final uploader = (photo['uploader'] ?? photo['user']) as Map?;
+    final uploaderId = '${uploader?['id'] ?? ''}';
+    final canDelete = uploaderId.isNotEmpty && uploaderId == myId;
+    final isFav = photo['favorite'] == true;
+    final isHidden = photo['hidden'] == true;
+    final imageUrl = '${photo['media_url'] ?? photo['url'] ?? ''}';
+
     showSafarSheet<void>(
       context,
       builder: (c) => Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
         ConstrainedBox(
-          constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(c).height * 0.5),
+          constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(c).height * 0.45),
           child: InteractiveViewer(
-            child: NetImage('${photo['url']}', fit: BoxFit.contain, borderRadius: BorderRadius.circular(18)),
+            child: NetImage(imageUrl, fit: BoxFit.contain, borderRadius: BorderRadius.circular(18)),
           ),
         ),
         const SizedBox(height: 14),
@@ -140,98 +180,207 @@ class _PhotosTabState extends ConsumerState<PhotosTab> {
         ],
         Text(
           [
-            'by ${photo['user']['name']}',
-            DateFormat('d MMM, HH:mm').format(DateTime.parse('${photo['taken_at']}')),
+            if ('${uploader?['name'] ?? ''}'.isNotEmpty) 'by ${uploader!['name']}',
+            if (DateTime.tryParse('${photo['taken_at'] ?? ''}') case final taken?) DateFormat('d MMM, HH:mm').format(taken),
             if ('${photo['place_name'] ?? ''}'.isNotEmpty) '${photo['place_name']}',
           ].join(' · '),
           style: c.texts.bodySmall,
         ),
         const SizedBox(height: 10),
         Wrap(spacing: 6, runSpacing: 6, children: [
-          if (photo['analyzed'] == true) StatusChip('Score ${photo['aesthetic']}/10', tone: ChipTone.jade, icon: Icons.auto_awesome),
+          if ('${photo['category'] ?? ''}'.isNotEmpty)
+            StatusChip('${photo['category']}', icon: Icons.sell_outlined),
+          if (photo['export_allowed'] == false)
+            const StatusChip('View only (no export)', tone: ChipTone.ember, icon: Icons.visibility_outlined),
           if (photo['is_blurry'] == true) const StatusChip('Blurry', tone: ChipTone.rose, icon: Icons.blur_on),
-          StatusChip('Location: ${photo['location_source']}', icon: Icons.place_outlined),
           for (final t in (photo['tags'] as List? ?? const [])) StatusChip('$t', tone: ChipTone.ember),
         ]),
-        if (canDelete) ...[
-          const SizedBox(height: 8),
-          Align(
-            alignment: Alignment.centerRight,
-            child: TextButton.icon(
+        const SizedBox(height: 12),
+        Wrap(spacing: 8, runSpacing: 8, children: [
+          ActionChip(
+            avatar: Icon(isFav ? Icons.favorite : Icons.favorite_border, size: 18, color: isFav ? c.safar.rose : null),
+            label: Text(isFav ? 'Favorited' : 'Favorite'),
+            onPressed: () {
+              Navigator.pop(c);
+              _sendFeedback(photo, isFav ? 'unfavorite' : 'favorite');
+            },
+          ),
+          ActionChip(
+            avatar: Icon(isHidden ? Icons.visibility_outlined : Icons.visibility_off_outlined, size: 18),
+            label: Text(isHidden ? 'Unhide' : 'Hide for me'),
+            onPressed: () {
+              Navigator.pop(c);
+              _sendFeedback(photo, isHidden ? 'unhide' : 'hide');
+            },
+          ),
+          if (!canDelete)
+            ActionChip(
+              avatar: Icon(Icons.flag_outlined, size: 18, color: c.safar.ember),
+              label: const Text('Wrong tag'),
+              onPressed: () {
+                Navigator.pop(c);
+                _sendFeedback(photo, 'wrong_tag');
+              },
+            ),
+          if (canDelete)
+            TextButton.icon(
               onPressed: () {
                 Navigator.pop(c);
                 _delete(photo);
               },
               icon: Icon(Icons.delete_outline, color: c.safar.rose),
-              label: Text('Delete photo', style: TextStyle(color: c.safar.rose)),
+              label: Text('Delete my photo', style: TextStyle(color: c.safar.rose)),
             ),
-          ),
-        ],
+        ]),
       ]),
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    final photos = ref.watch(photosProvider(_id));
+    final gallery = ref.watch(myGalleryProvider(_galleryKey));
+    final reviewData = ref.watch(photoReviewProvider((tripId: _id, status: 'all'))).valueOrNull;
+    final pendingCount = reviewData?['pending_count'] as int? ?? widget.trip['pending_review_count'] as int? ?? 0;
+    final flaggedCount = reviewData?['suspended_count'] as int? ?? widget.trip['flagged_review_count'] as int? ?? 0;
+    final needReview = pendingCount + flaggedCount;
     final busy = _progress != null;
+    final palette = context.safar;
+
+    const filters = [
+      ('all', 'All'),
+      ('favorites', 'Favorites'),
+      ('scenery', 'Scenery'),
+      ('with_me', 'With me'),
+      ('hidden', 'Hidden'),
+    ];
+
     return Scaffold(
       body: RefreshIndicator(
-        onRefresh: () => ref.refresh(photosProvider(_id).future),
-        child: AsyncView(
-          value: photos,
-          onRetry: () => ref.invalidate(photosProvider(_id)),
-          builder: (list) {
-            if (list.isEmpty) {
-              return ListView(children: const [
-                SizedBox(height: 40),
-                SafarEmpty(
-                  icon: Icons.add_photo_alternate_outlined,
-                  title: 'Add your trip photos',
-                  message: 'Everyone in the trip can upload. Photo time and GPS are read automatically, '
-                      'then AI turns them into an album.',
-                ),
-              ]);
-            }
-            final contributors = list.map((p) => p['user']['name']).toSet();
-            final withGps = list.where((p) => p['location_source'] == 'exif' || p['location_source'] == 'gallery').length;
-            return CustomScrollView(physics: const AlwaysScrollableScrollPhysics(), slivers: [
-              SliverPadding(
-                padding: const EdgeInsets.fromLTRB(18, 12, 18, 12),
-                sliver: SliverToBoxAdapter(
-                  child: Row(children: [
-                    Expanded(child: StatTile(label: 'Photos', value: '${list.length}', icon: Icons.photo_library_outlined)),
-                    const SizedBox(width: 10),
-                    Expanded(child: StatTile(label: 'People', value: '${contributors.length}', icon: Icons.group_outlined)),
-                    const SizedBox(width: 10),
-                    Expanded(child: StatTile(label: 'With GPS', value: '$withGps', icon: Icons.gps_fixed)),
-                  ]),
-                ),
-              ),
-              SliverPadding(
-                padding: const EdgeInsets.fromLTRB(18, 0, 18, 120),
-                sliver: SliverGrid.builder(
-                  gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-                    maxCrossAxisExtent: 130,
-                    mainAxisSpacing: 6,
-                    crossAxisSpacing: 6,
+        onRefresh: () => ref.refresh(myGalleryProvider(_galleryKey).future),
+        child: CustomScrollView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          slivers: [
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(18, 12, 18, 8),
+              sliver: SliverToBoxAdapter(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  SafarActionTile(
+                    icon: Icons.fact_check_outlined,
+                    label: 'My Uploads & Review',
+                    caption: needReview > 0
+                        ? '$needReview photo${needReview == 1 ? '' : 's'} waiting for your audience confirmation'
+                        : 'Manage who sees each photo you uploaded',
+                    trailing: needReview > 0
+                        ? StatusChip('$needReview', tone: flaggedCount > 0 ? ChipTone.rose : ChipTone.ember)
+                        : const Icon(Icons.chevron_right),
+                    onTap: () => context.push('/trip/$_id/review'),
                   ),
-                  itemCount: list.length,
-                  itemBuilder: (context, i) {
-                    final p = list[i];
-                    return GestureDetector(
-                      onTap: () => _open(p),
-                      child: Stack(fit: StackFit.expand, children: [
-                        NetImage('${p['thumb_url']}', borderRadius: BorderRadius.circular(12)),
-                        if (p['is_blurry'] == true)
-                          const Positioned(right: 5, top: 5, child: Icon(Icons.blur_on, color: Colors.white, size: 18)),
-                      ]),
-                    );
-                  },
-                ),
+                  const SizedBox(height: 10),
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: [
+                        for (final (key, label) in filters) ...[
+                          ChoiceChip(
+                            label: Text(label),
+                            selected: _filter == key,
+                            onSelected: (_) => setState(() => _filter = key),
+                          ),
+                          const SizedBox(width: 8),
+                        ],
+                      ],
+                    ),
+                  ),
+                ]),
               ),
-            ]);
-          },
+            ),
+            ...gallery.when(
+              loading: () => const [
+                SliverFillRemaining(
+                  hasScrollBody: false,
+                  child: Center(child: CircularProgressIndicator()),
+                ),
+              ],
+              error: (err, _) => [
+                SliverFillRemaining(
+                  hasScrollBody: false,
+                  child: Center(
+                    child: SafarEmpty(
+                      icon: Icons.cloud_off_outlined,
+                      title: 'Could not load photos',
+                      message: '$err',
+                      action: OutlinedButton(
+                        onPressed: () => ref.invalidate(myGalleryProvider(_galleryKey)),
+                        child: const Text('Retry'),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+              data: (res) {
+                final list = ((res['items'] as List?) ?? const []).map((e) => Json.from(e as Map)).toList();
+                if (list.isEmpty) {
+                  return [
+                    SliverFillRemaining(
+                      hasScrollBody: false,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 24),
+                        child: SafarEmpty(
+                          icon: Icons.add_photo_alternate_outlined,
+                          title: _filter == 'all' ? 'No shared photos yet' : 'No photos in $_filter',
+                          message: _filter == 'all'
+                              ? 'Upload photos from your trip, then review who should see them. Nothing is shared until you confirm.'
+                              : 'Switch filters or upload and share new photos.',
+                        ),
+                      ),
+                    ),
+                  ];
+                }
+                final contributors = list.map((p) => (p['uploader'] ?? p['user'])?['name']).whereType<String>().toSet();
+                return [
+                  SliverPadding(
+                    padding: const EdgeInsets.fromLTRB(18, 4, 18, 12),
+                    sliver: SliverToBoxAdapter(
+                      child: Row(children: [
+                        Expanded(child: StatTile(label: 'Visible', value: '${list.length}', icon: Icons.photo_library_outlined)),
+                        const SizedBox(width: 10),
+                        Expanded(child: StatTile(label: 'Sharers', value: '${contributors.length}', icon: Icons.group_outlined)),
+                      ]),
+                    ),
+                  ),
+                  SliverPadding(
+                    padding: const EdgeInsets.fromLTRB(18, 0, 18, 120),
+                    sliver: SliverGrid.builder(
+                      gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                        maxCrossAxisExtent: 130,
+                        mainAxisSpacing: 6,
+                        crossAxisSpacing: 6,
+                      ),
+                      itemCount: list.length,
+                      itemBuilder: (context, i) {
+                        final p = list[i];
+                        final thumbUrl = '${p['thumb_url'] ?? ''}';
+                        return GestureDetector(
+                          onTap: () => _open(p),
+                          child: Stack(fit: StackFit.expand, children: [
+                            NetImage(thumbUrl, borderRadius: BorderRadius.circular(12)),
+                            if (p['favorite'] == true)
+                              Positioned(left: 6, top: 6, child: Icon(Icons.favorite, color: palette.rose, size: 16)),
+                            if (p['export_allowed'] == false)
+                              const Positioned(
+                                right: 5,
+                                bottom: 5,
+                                child: Icon(Icons.visibility_outlined, color: Colors.white, size: 16),
+                              ),
+                          ]),
+                        );
+                      },
+                    ),
+                  ),
+                ];
+              },
+            ),
+          ],
         ),
       ),
       bottomNavigationBar: SafeArea(

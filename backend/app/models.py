@@ -8,11 +8,13 @@ from sqlalchemy import (
     DateTime,
     Float,
     ForeignKey,
+    Index,
     Integer,
     LargeBinary,
     String,
     Text,
     UniqueConstraint,
+    false,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -61,17 +63,18 @@ class Trip(Base):
     lat: Mapped[float | None] = mapped_column(Float, nullable=True)
     lon: Mapped[float | None] = mapped_column(Float, nullable=True)
     # Private trip that still shows up in other travellers' "going your way" matches.
-    discoverable: Mapped[bool] = mapped_column(Boolean, default=False)
+    discoverable: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     # solo | friends | open. Drives the plan style and which tools the app shows.
-    trip_type: Mapped[str] = mapped_column(String(10), default="friends")
+    trip_type: Mapped[str] = mapped_column(String(10), default="friends", server_default="friends")
     # planned -> live (host taps "Start trip") -> ended
-    status: Mapped[str] = mapped_column(String(8), default="planned")
+    status: Mapped[str] = mapped_column(String(8), default="planned", server_default="planned")
     started_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     ended_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
-    # Stock cover (Unsplash / Wikipedia) shown until members upload their own photos.
-    cover_image_url: Mapped[str] = mapped_column(String(600), default="")
-    cover_credit: Mapped[str] = mapped_column(String(200), default="")
-    cover_source: Mapped[str] = mapped_column(String(16), default="")  # unsplash|wikipedia|none
+    album_revision: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
+    # Stock cover (Unsplash / Wikipedia) shown until members have permitted photos.
+    cover_image_url: Mapped[str] = mapped_column(String(600), default="", server_default="")
+    cover_credit: Mapped[str] = mapped_column(String(200), default="", server_default="")
+    cover_source: Mapped[str] = mapped_column(String(16), default="", server_default="")  # unsplash|wikipedia|none
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
     owner: Mapped[User] = relationship()
@@ -126,8 +129,9 @@ class Photo(Base):
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
     trip_id: Mapped[str] = mapped_column(ForeignKey("trips.id", ondelete="CASCADE"), index=True)
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
-    file_path: Mapped[str] = mapped_column(String(255))  # relative to upload dir
-    thumb_path: Mapped[str] = mapped_column(String(255))
+    file_path: Mapped[str] = mapped_column(String(255))  # private raw object key
+    display_path: Mapped[str] = mapped_column(String(255), default="", server_default="")  # stripped display key
+    thumb_path: Mapped[str] = mapped_column(String(255))  # stripped thumb key
     original_name: Mapped[str] = mapped_column(String(255), default="")
     taken_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, index=True)
     time_source: Mapped[str] = mapped_column(String(16), default="upload")  # exif|client|upload
@@ -137,6 +141,20 @@ class Photo(Base):
     place_name: Mapped[str] = mapped_column(String(160), default="")
     width: Mapped[int] = mapped_column(Integer, default=0)
     height: Mapped[int] = mapped_column(Integer, default=0)
+
+    # Personal album access & review lifecycle
+    state: Mapped[str] = mapped_column(String(16), default="pending", server_default="pending", index=True)
+    # pending | approved | private | suspended | quarantined
+    category: Mapped[str] = mapped_column(String(24), default="unreviewed", server_default="unreviewed")
+    # people | group | scenery | document | private | unreviewed
+    export_allowed: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    analysis_version: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    version: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    batch_id: Mapped[str] = mapped_column(String(32), default="", server_default="", index=True)
+    suggested_audience: Mapped[list] = mapped_column(JSON, default=list)
+    suggested_bucket: Mapped[str] = mapped_column(String(32), default="check_these", server_default="check_these")
+    suspend_reason: Mapped[str] = mapped_column(String(200), default="", server_default="")
 
     # Local vision analysis
     analyzed: Mapped[bool] = mapped_column(Boolean, default=False)
@@ -154,16 +172,158 @@ class Photo(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
     user: Mapped[User] = relationship()
+    grants: Mapped[list["PhotoGrant"]] = relationship(cascade="all, delete-orphan")
+
+    @property
+    def uploader_id(self) -> str:
+        return self.user_id
+
+    @property
+    def deleted(self) -> bool:
+        return self.deleted_at is not None
+
+
+class PhotoGrant(Base):
+    __tablename__ = "photo_grants"
+    __table_args__ = (
+        UniqueConstraint("photo_id", "member_id", name="uq_photo_grant"),
+        Index("ix_photo_grants_member_photo", "member_id", "photo_id"),
+    )
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    photo_id: Mapped[str] = mapped_column(ForeignKey("photos.id", ondelete="CASCADE"), index=True)
+    member_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    trip_id: Mapped[str] = mapped_column(ForeignKey("trips.id", ondelete="CASCADE"), index=True)
+    reason: Mapped[str] = mapped_column(String(32), default="manual", server_default="manual")
+    confirmed_by: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    confirmed_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+
+class PhotoPreference(Base):
+    __tablename__ = "photo_preferences"
+    __table_args__ = (UniqueConstraint("member_id", "photo_id", name="uq_photo_preference"),)
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    member_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    photo_id: Mapped[str] = mapped_column(ForeignKey("photos.id", ondelete="CASCADE"), index=True)
+    hidden: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    favorite: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class PhotoFeedback(Base):
+    __tablename__ = "photo_feedback"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    photo_id: Mapped[str] = mapped_column(ForeignKey("photos.id", ondelete="CASCADE"), index=True)
+    trip_id: Mapped[str] = mapped_column(ForeignKey("trips.id", ondelete="CASCADE"), index=True)
+    reporter_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    kind: Mapped[str] = mapped_column(String(24))  # hide | wrong_tag | request_review
+    note: Mapped[str] = mapped_column(String(400), default="", server_default="")
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class AlbumEdition(Base):
+    __tablename__ = "album_editions"
+    __table_args__ = (UniqueConstraint("trip_id", "member_id", name="uq_album_edition"),)
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    trip_id: Mapped[str] = mapped_column(ForeignKey("trips.id", ondelete="CASCADE"), index=True)
+    member_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    active_revision: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    state: Mapped[str] = mapped_column(String(20), default="queued", server_default="queued")
+    # queued | working | ready | empty | stale | revoked | failed
+    stage: Mapped[str] = mapped_column(String(120), default="Queued", server_default="Queued")
+    progress: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    manifest_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    cover_override_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    style_choice: Mapped[str] = mapped_column(String(24), default="", server_default="")
+    manual_order: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    error: Mapped[str] = mapped_column(Text, default="", server_default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+    member: Mapped[User] = relationship()
+
+
+class AlbumLink(Base):
+    __tablename__ = "album_links"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    opaque_id: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    edition_id: Mapped[str] = mapped_column(ForeignKey("album_editions.id", ondelete="CASCADE"), index=True)
+    trip_id: Mapped[str] = mapped_column(ForeignKey("trips.id", ondelete="CASCADE"), index=True)
+    recipient_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class AlbumJob(Base):
+    __tablename__ = "album_jobs"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    job_key: Mapped[str] = mapped_column(String(128), unique=True, index=True)
+    task: Mapped[str] = mapped_column(String(32), index=True)  # generate_edition | render_export | analyze_photo
+    trip_id: Mapped[str] = mapped_column(ForeignKey("trips.id", ondelete="CASCADE"), index=True)
+    member_id: Mapped[str | None] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=True, index=True)
+    revision: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
+    payload_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    status: Mapped[str] = mapped_column(String(16), default="queued", server_default="queued", index=True)
+    # queued | working | done | failed | cancelled
+    attempts: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    max_attempts: Mapped[int] = mapped_column(Integer, default=3, server_default="3")
+    available_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, index=True)
+    lease_until: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, index=True)
+    error_code: Mapped[str] = mapped_column(String(64), default="", server_default="")
+    error_message: Mapped[str] = mapped_column(Text, default="", server_default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class AlbumExport(Base):
+    __tablename__ = "album_exports"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    edition_id: Mapped[str] = mapped_column(ForeignKey("album_editions.id", ondelete="CASCADE"), index=True)
+    trip_id: Mapped[str] = mapped_column(ForeignKey("trips.id", ondelete="CASCADE"), index=True)
+    member_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    revision: Mapped[int] = mapped_column(Integer)
+    status: Mapped[str] = mapped_column(String(16), default="queued", server_default="queued")
+    # queued | working | ready | failed | revoked
+    file_path: Mapped[str] = mapped_column(String(255), default="", server_default="")
+    manifest_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    error: Mapped[str] = mapped_column(Text, default="", server_default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class TripFaceProfile(Base):
+    __tablename__ = "trip_face_profiles"
+    __table_args__ = (UniqueConstraint("trip_id", "member_id", name="uq_trip_face_profile"),)
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    trip_id: Mapped[str] = mapped_column(ForeignKey("trips.id", ondelete="CASCADE"), index=True)
+    member_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    consent_version: Mapped[str] = mapped_column(String(32), default="v1")
+    encrypted_template: Mapped[bytes] = mapped_column(LargeBinary)
+    model_version: Mapped[str] = mapped_column(String(64))
+    expires_at: Mapped[datetime] = mapped_column(DateTime)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
 
 class Album(Base):
+    """Legacy shared album table (kept only for migration/retirement compatibility)."""
+
     __tablename__ = "albums"
 
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
     trip_id: Mapped[str] = mapped_column(ForeignKey("trips.id", ondelete="CASCADE"), index=True)
     created_by: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
-    status: Mapped[str] = mapped_column(String(16), default="queued")  # queued|working|ready|failed
-    stage: Mapped[str] = mapped_column(String(120), default="Queued")
+    status: Mapped[str] = mapped_column(String(16), default="retired")
+    stage: Mapped[str] = mapped_column(String(120), default="Retired")
     progress: Mapped[int] = mapped_column(Integer, default=0)
     title: Mapped[str] = mapped_column(String(160), default="")
     subtitle: Mapped[str] = mapped_column(String(240), default="")
@@ -204,6 +364,7 @@ class Notification(Base):
     title: Mapped[str] = mapped_column(String(160))
     body: Mapped[str] = mapped_column(Text, default="")
     link: Mapped[str] = mapped_column(String(200), default="")
+    dedupe_key: Mapped[str | None] = mapped_column(String(128), unique=True, nullable=True)
     read_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, index=True)
 
@@ -220,7 +381,7 @@ class ChecklistItem(Base):
     done_by: Mapped[str | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     # Optional: show this item when the group is at a given place of the plan.
     stop_day: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    stop_name: Mapped[str] = mapped_column(String(200), default="")
+    stop_name: Mapped[str] = mapped_column(String(200), default="", server_default="")
     created_by: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 

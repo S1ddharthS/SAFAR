@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../core/data.dart';
 import '../../core/session.dart';
+import '../../core/theme_studio.dart';
 import '../../core/widgets.dart';
 import '../notifications/notifications_screen.dart';
 import 'my_trips_screen.dart' show joinWithCode, splitTrips, tripIsOver;
@@ -36,13 +37,14 @@ class DashboardScreen extends ConsumerWidget {
     }
 
     return Scaffold(
+      backgroundColor: Colors.transparent,
       body: SafeArea(
         bottom: false,
         child: RefreshIndicator(
           onRefresh: refresh,
           child: ListView(
             physics: const AlwaysScrollableScrollPhysics(),
-            padding: const EdgeInsets.fromLTRB(18, 10, 18, 28),
+            padding: const EdgeInsets.fromLTRB(18, 10, 18, 108),
             children: [
               Row(children: [
                 Expanded(
@@ -57,7 +59,20 @@ class DashboardScreen extends ConsumerWidget {
                 ),
                 Container(
                   decoration: BoxDecoration(
-                    color: palette.surface,
+                    color: palette.glass,
+                    shape: BoxShape.circle,
+                    border: Border.all(color: palette.line, width: 0.85),
+                  ),
+                  child: IconButton(
+                    tooltip: 'Theme Studio',
+                    onPressed: () => showSafarThemeStudio(context),
+                    icon: Icon(Icons.palette_outlined, size: 20, color: palette.ember),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Container(
+                  decoration: BoxDecoration(
+                    color: palette.glass,
                     shape: BoxShape.circle,
                     border: Border.all(color: palette.line, width: 0.85),
                   ),
@@ -66,7 +81,7 @@ class DashboardScreen extends ConsumerWidget {
                 const SizedBox(width: 6),
                 Container(
                   decoration: BoxDecoration(
-                    color: palette.surface,
+                    color: palette.glass,
                     shape: BoxShape.circle,
                     border: Border.all(color: palette.line, width: 0.85),
                   ),
@@ -343,14 +358,21 @@ class _TripHero extends StatelessWidget {
         const SizedBox(height: 16),
         Row(children: [
           Expanded(
-            child: FilledButton.icon(
-              onPressed: () => context.push(liveNow || startable ? '/trip/${trip['id']}/live' : '/trip/${trip['id']}'),
-              icon: Icon(
-                over ? Icons.auto_stories_outlined : liveNow ? Icons.explore_outlined : startable ? Icons.rocket_launch_outlined : Icons.arrow_forward_rounded,
-                size: 17,
-              ),
-              label: Text(over ? 'Open memories' : liveNow ? 'Continue journey' : startable ? 'Start trip' : 'Open trip'),
-            ),
+            child: (liveNow || startable)
+                ? ThreeIgnitionButton(
+                    expand: true,
+                    height: 52,
+                    onPressed: () => context.push('/trip/${trip['id']}/live'),
+                    icon: liveNow ? Icons.explore_outlined : Icons.rocket_launch_outlined,
+                    label: liveNow ? 'Continue journey' : 'Start trip',
+                  )
+                : ThreeLiquidMetalButton(
+                    height: 50,
+                    onPressed: () => context.push('/trip/${trip['id']}'),
+                    icon: over ? Icons.auto_stories_outlined : Icons.arrow_forward_rounded,
+                    trailingIcon: null,
+                    label: over ? 'Open memories' : 'Open trip',
+                  ),
           ),
           const SizedBox(width: 8),
           IconButton.filledTonal(
@@ -375,18 +397,11 @@ class _EmptyDashboard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final palette = context.safar;
-    return Container(
+    return ThreeGlassCard(
       padding: const EdgeInsets.all(22),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(26),
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [palette.emberSoft, palette.surface],
-        ),
-        border: Border.all(color: palette.line),
-      ),
+      radius: 26,
+      enableBlur: true,
+      glowBorder: true,
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         const Eyebrow('First journey'),
         const SizedBox(height: 8),
@@ -399,12 +414,19 @@ class _EmptyDashboard extends StatelessWidget {
         ),
         const SizedBox(height: 18),
         Wrap(spacing: 10, runSpacing: 10, children: [
-          FilledButton.icon(
+          ThreeIgnitionButton(
+            expand: false,
+            height: 52,
             onPressed: () => context.go('/plan'),
-            icon: const Icon(Icons.auto_awesome, size: 17),
-            label: const Text('Plan with AI'),
+            icon: Icons.auto_awesome,
+            label: 'Plan with AI',
           ),
-          OutlinedButton(onPressed: () => context.go('/explore'), child: const Text('Join an open trip')),
+          ThreeGlassButton(
+            onPressed: () => context.go('/explore'),
+            icon: Icons.explore_outlined,
+            spinningBorder: true,
+            label: 'Join an open trip',
+          ),
         ]),
       ]),
     );

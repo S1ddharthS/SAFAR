@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/session.dart';
+import '../../core/theme_studio.dart';
 import '../../core/widgets.dart';
 
 const _demo = [
@@ -57,105 +58,115 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   Widget build(BuildContext context) {
     final palette = context.safar;
     return Scaffold(
-      body: SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(24, 18, 24, 28),
-          child: AutofillGroup(
-            child: Form(
-              key: _formKey,
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Row(children: [
-                  InkWell(
-                    onTap: () => context.go('/welcome'),
-                    child: const Padding(padding: EdgeInsets.symmetric(vertical: 12), child: SafarWordmark()),
-                  ),
-                  const Spacer(),
-                  const ServerButton(),
-                ]),
-                const SizedBox(height: 40),
-                const Eyebrow('Sign in'),
-                const SizedBox(height: 10),
-                Text('Welcome back.', style: context.texts.displaySmall),
-                const SizedBox(height: 8),
-                Text('Your trips, travel buddies and albums are waiting.', style: context.texts.bodySmall),
-                const SizedBox(height: 26),
-                if (_error != null) ...[
-                  InfoBanner(text: _error!, icon: Icons.error_outline, tone: ChipTone.rose),
-                  const SizedBox(height: 16),
-                ],
-                Container(
-                  margin: const EdgeInsets.only(bottom: 20),
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    color: palette.raised,
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(color: palette.line),
-                  ),
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Row(children: [
-                      Icon(Icons.stars_rounded, size: 16, color: palette.ember),
-                      const SizedBox(width: 6),
-                      Text(
-                        'DEMO SIGN IN · 1-TAP ACCESS',
-                        style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, letterSpacing: 1.2, color: palette.ember),
+      body: ThreeUiBackdrop(
+        intensity: ThreeUiBackdropIntensity.rich,
+        child: SafeArea(
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 520),
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(22, 10, 22, 20),
+                child: AutofillGroup(
+                  child: Form(
+                    key: _formKey,
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Row(children: [
+                        InkWell(
+                          onTap: () => context.go('/welcome'),
+                          child: const Padding(padding: EdgeInsets.symmetric(vertical: 8), child: SafarWordmark()),
+                        ),
+                        const Spacer(),
+                        ThreeThemePill(compact: true, onTap: () => showSafarThemeStudio(context)),
+                        const SizedBox(width: 6),
+                        const ServerButton(),
+                      ]),
+                      const SizedBox(height: 18),
+                      const Eyebrow('Sign in'),
+                      const SizedBox(height: 6),
+                      Text('Welcome back.', style: context.texts.displaySmall),
+                      const SizedBox(height: 4),
+                      Text('Your trips, travel buddies and albums are waiting.', style: context.texts.bodySmall),
+                      const SizedBox(height: 14),
+                      if (_error != null) ...[
+                        InfoBanner(text: _error!, icon: Icons.error_outline, tone: ChipTone.rose),
+                        const SizedBox(height: 12),
+                      ],
+                      ThreeGlassCard(
+                        padding: const EdgeInsets.all(12),
+                        radius: 18,
+                        glowBorder: true,
+                        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          Row(children: [
+                            Icon(Icons.stars_rounded, size: 15, color: palette.ember),
+                            const SizedBox(width: 6),
+                            Text(
+                              'DEMO SIGN IN · 1-TAP ACCESS',
+                              style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, letterSpacing: 1.2, color: palette.ember),
+                            ),
+                          ]),
+                          const SizedBox(height: 8),
+                          Wrap(spacing: 6, runSpacing: 6, children: [
+                            for (final (name, email, hint) in _demo)
+                              ActionChip(
+                                avatar: SafarAvatar(name: name, size: 20),
+                                label: Text(name),
+                                tooltip: hint,
+                                backgroundColor: palette.surface,
+                                onPressed: _busy ? null : () => _quickLogin(email),
+                              ),
+                          ]),
+                        ]),
+                      ),
+                      const SizedBox(height: 12),
+                      ThreeGlassCard(
+                        padding: const EdgeInsets.all(14),
+                        radius: 20,
+                        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                          TextFormField(
+                            controller: _email,
+                            keyboardType: TextInputType.emailAddress,
+                            autocorrect: false,
+                            textInputAction: TextInputAction.next,
+                            autofillHints: const [AutofillHints.email],
+                            decoration: const InputDecoration(labelText: 'Email', hintText: 'you@example.com'),
+                            validator: (v) => (v?.trim() ?? '').contains('@') ? null : 'Enter a valid email address',
+                          ),
+                          const SizedBox(height: 10),
+                          TextFormField(
+                            controller: _password,
+                            obscureText: _obscure,
+                            textInputAction: TextInputAction.done,
+                            autofillHints: const [AutofillHints.password],
+                            onFieldSubmitted: (_) => _submit(),
+                            decoration: InputDecoration(
+                              labelText: 'Password',
+                              suffixIcon: IconButton(
+                                onPressed: () => setState(() => _obscure = !_obscure),
+                                icon: Icon(_obscure ? Icons.visibility_outlined : Icons.visibility_off_outlined, size: 20),
+                              ),
+                            ),
+                            validator: (v) => (v == null || v.isEmpty) ? 'Enter your password' : null,
+                          ),
+                          const SizedBox(height: 14),
+                          ThreeTactileButton(
+                            label: 'Sign in',
+                            accent: palette.ember,
+                            loading: _busy,
+                            onPressed: _busy ? null : _submit,
+                          ),
+                        ]),
+                      ),
+                      const SizedBox(height: 6),
+                      Center(
+                        child: TextButton(
+                          onPressed: _busy ? null : () => context.go('/register'),
+                          child: const Text('New to SAFAR? Create an account'),
+                        ),
                       ),
                     ]),
-                    const SizedBox(height: 10),
-                    Wrap(spacing: 8, runSpacing: 8, children: [
-                      for (final (name, email, hint) in _demo)
-                        ActionChip(
-                          avatar: SafarAvatar(name: name, size: 22),
-                          label: Text(name),
-                          tooltip: hint,
-                          backgroundColor: palette.surface,
-                          onPressed: _busy ? null : () => _quickLogin(email),
-                        ),
-                    ]),
-                  ]),
-                ),
-                TextFormField(
-                  controller: _email,
-                  keyboardType: TextInputType.emailAddress,
-                  autocorrect: false,
-                  textInputAction: TextInputAction.next,
-                  autofillHints: const [AutofillHints.email],
-                  decoration: const InputDecoration(labelText: 'Email', hintText: 'you@example.com'),
-                  validator: (v) => (v?.trim() ?? '').contains('@') ? null : 'Enter a valid email address',
-                ),
-                const SizedBox(height: 14),
-                TextFormField(
-                  controller: _password,
-                  obscureText: _obscure,
-                  textInputAction: TextInputAction.done,
-                  autofillHints: const [AutofillHints.password],
-                  onFieldSubmitted: (_) => _submit(),
-                  decoration: InputDecoration(
-                    labelText: 'Password',
-                    suffixIcon: IconButton(
-                      onPressed: () => setState(() => _obscure = !_obscure),
-                      icon: Icon(_obscure ? Icons.visibility_outlined : Icons.visibility_off_outlined, size: 20),
-                    ),
-                  ),
-                  validator: (v) => (v == null || v.isEmpty) ? 'Enter your password' : null,
-                ),
-                const SizedBox(height: 22),
-                SizedBox(
-                  width: double.infinity,
-                  child: FilledButton(
-                    onPressed: _busy ? null : _submit,
-                    child: _busy
-                        ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
-                        : const Text('Sign in'),
                   ),
                 ),
-                const SizedBox(height: 10),
-                Center(
-                  child: TextButton(
-                    onPressed: _busy ? null : () => context.go('/register'),
-                    child: const Text('New to SAFAR? Create an account'),
-                  ),
-                ),
-              ]),
+              ),
             ),
           ),
         ),
@@ -203,81 +214,95 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.safar;
     return Scaffold(
-      body: SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(24, 18, 24, 28),
-          child: Form(
-            key: _formKey,
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Row(children: [
-                InkWell(
-                  onTap: () => context.go('/welcome'),
-                  child: const Padding(padding: EdgeInsets.symmetric(vertical: 12), child: SafarWordmark()),
+      body: ThreeUiBackdrop(
+        intensity: ThreeUiBackdropIntensity.rich,
+        child: SafeArea(
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 520),
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(24, 18, 24, 28),
+                child: Form(
+                  key: _formKey,
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Row(children: [
+                      InkWell(
+                        onTap: () => context.go('/welcome'),
+                        child: const Padding(padding: EdgeInsets.symmetric(vertical: 12), child: SafarWordmark()),
+                      ),
+                      const Spacer(),
+                      ThreeThemePill(compact: true, onTap: () => showSafarThemeStudio(context)),
+                      const SizedBox(width: 6),
+                      const ServerButton(),
+                    ]),
+                    const SizedBox(height: 36),
+                    const Eyebrow('Create account'),
+                    const SizedBox(height: 10),
+                    Text('Start your first journey.', style: context.texts.displaySmall),
+                    const SizedBox(height: 8),
+                    Text('One account for AI plans, open trips and shared albums.', style: context.texts.bodySmall),
+                    const SizedBox(height: 24),
+                    if (_error != null) ...[
+                      InfoBanner(text: _error!, icon: Icons.error_outline, tone: ChipTone.rose),
+                      const SizedBox(height: 16),
+                    ],
+                    ThreeGlassCard(
+                      padding: const EdgeInsets.all(18),
+                      radius: 22,
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                        TextFormField(
+                          controller: _name,
+                          textCapitalization: TextCapitalization.words,
+                          textInputAction: TextInputAction.next,
+                          decoration: const InputDecoration(labelText: 'Your name'),
+                          validator: (v) => (v?.trim().length ?? 0) < 2 ? 'Tell us your name' : null,
+                        ),
+                        const SizedBox(height: 14),
+                        TextFormField(
+                          controller: _email,
+                          keyboardType: TextInputType.emailAddress,
+                          autocorrect: false,
+                          textInputAction: TextInputAction.next,
+                          decoration: const InputDecoration(labelText: 'Email', hintText: 'you@example.com'),
+                          validator: (v) => (v?.trim() ?? '').contains('@') ? null : 'Enter a valid email address',
+                        ),
+                        const SizedBox(height: 14),
+                        TextFormField(
+                          controller: _password,
+                          obscureText: _obscure,
+                          onFieldSubmitted: (_) => _submit(),
+                          decoration: InputDecoration(
+                            labelText: 'Password',
+                            helperText: 'At least 6 characters',
+                            suffixIcon: IconButton(
+                              onPressed: () => setState(() => _obscure = !_obscure),
+                              icon: Icon(_obscure ? Icons.visibility_outlined : Icons.visibility_off_outlined, size: 20),
+                            ),
+                          ),
+                          validator: (v) => (v?.length ?? 0) < 6 ? 'Use at least 6 characters' : null,
+                        ),
+                        const SizedBox(height: 20),
+                        ThreeTactileButton(
+                          label: 'Create account',
+                          accent: palette.ember,
+                          loading: _busy,
+                          onPressed: _busy ? null : _submit,
+                        ),
+                      ]),
+                    ),
+                    const SizedBox(height: 12),
+                    Center(
+                      child: TextButton(
+                        onPressed: _busy ? null : () => context.go('/login'),
+                        child: const Text('Already travelling with us? Sign in'),
+                      ),
+                    ),
+                  ]),
                 ),
-                const Spacer(),
-                const ServerButton(),
-              ]),
-              const SizedBox(height: 40),
-              const Eyebrow('Create account'),
-              const SizedBox(height: 10),
-              Text('Start your first journey.', style: context.texts.displaySmall),
-              const SizedBox(height: 8),
-              Text('One account for AI plans, open trips and shared albums.', style: context.texts.bodySmall),
-              const SizedBox(height: 26),
-              if (_error != null) ...[
-                InfoBanner(text: _error!, icon: Icons.error_outline, tone: ChipTone.rose),
-                const SizedBox(height: 16),
-              ],
-              TextFormField(
-                controller: _name,
-                textCapitalization: TextCapitalization.words,
-                textInputAction: TextInputAction.next,
-                decoration: const InputDecoration(labelText: 'Your name'),
-                validator: (v) => (v?.trim().length ?? 0) < 2 ? 'Tell us your name' : null,
               ),
-              const SizedBox(height: 14),
-              TextFormField(
-                controller: _email,
-                keyboardType: TextInputType.emailAddress,
-                autocorrect: false,
-                textInputAction: TextInputAction.next,
-                decoration: const InputDecoration(labelText: 'Email', hintText: 'you@example.com'),
-                validator: (v) => (v?.trim() ?? '').contains('@') ? null : 'Enter a valid email address',
-              ),
-              const SizedBox(height: 14),
-              TextFormField(
-                controller: _password,
-                obscureText: _obscure,
-                onFieldSubmitted: (_) => _submit(),
-                decoration: InputDecoration(
-                  labelText: 'Password',
-                  helperText: 'At least 6 characters',
-                  suffixIcon: IconButton(
-                    onPressed: () => setState(() => _obscure = !_obscure),
-                    icon: Icon(_obscure ? Icons.visibility_outlined : Icons.visibility_off_outlined, size: 20),
-                  ),
-                ),
-                validator: (v) => (v?.length ?? 0) < 6 ? 'Use at least 6 characters' : null,
-              ),
-              const SizedBox(height: 22),
-              SizedBox(
-                width: double.infinity,
-                child: FilledButton(
-                  onPressed: _busy ? null : _submit,
-                  child: _busy
-                      ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
-                      : const Text('Create account'),
-                ),
-              ),
-              const SizedBox(height: 10),
-              Center(
-                child: TextButton(
-                  onPressed: _busy ? null : () => context.go('/login'),
-                  child: const Text('Already travelling with us? Sign in'),
-                ),
-              ),
-            ]),
+            ),
           ),
         ),
       ),

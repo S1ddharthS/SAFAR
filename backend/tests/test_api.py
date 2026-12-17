@@ -117,7 +117,11 @@ def test_private_trip_hidden_and_invite(client, make_user):
 def test_photo_upload_exif_and_album(client, make_user):
     a = make_user("Asha")
     b = make_user("Ben")
-    trip = client.post("/trips", json={"title": "Kochi day", "destination": "Kochi"}, headers=a["headers"]).json()
+    trip = client.post(
+        "/trips",
+        json={"title": "Kochi day", "destination": "Kochi", "plan": kerala_plan(date.today())},
+        headers=a["headers"],
+    ).json()
     code = client.post(f"/trips/{trip['id']}/invites", headers=a["headers"]).json()["code"]
     client.post(f"/invites/{code}/accept", headers=b["headers"])
 
@@ -140,20 +144,47 @@ def test_photo_upload_exif_and_album(client, make_user):
     r = client.post(f"/trips/{trip['id']}/photos", files=files_b, headers=b["headers"])
     assert len(r.json()["uploaded"]) == 3 and len(r.json()["skipped"]) == 1
 
+    # Pending uploads are private until confirmed by uploader -> gallery is empty, review queue has them
+    assert len(client.get(f"/trips/{trip['id']}/photos", headers=b["headers"]).json()) == 0
+    rev_a = client.get(f"/trips/{trip['id']}/photos/review", headers=a["headers"]).json()
+    rev_b = client.get(f"/trips/{trip['id']}/photos/review", headers=b["headers"]).json()
+    assert rev_a["total"] == 4 and rev_b["total"] == 3
+
+    from app import worker
+    worker.drain_jobs()
+
+    # Confirm all uploaded photos as shared scenery for both A and B
+    ids_a = [p["id"] for p in rev_a["items"]]
+    ids_b = [p["id"] for p in rev_b["items"]]
+    client.put(
+        f"/trips/{trip['id']}/photos/review/bulk",
+        json={"photo_ids": ids_a, "recipient_ids": [a["id"], b["id"]], "category": "scenery", "export_allowed": True},
+        headers=a["headers"],
+    )
+    client.put(
+        f"/trips/{trip['id']}/photos/review/bulk",
+        json={"photo_ids": ids_b, "recipient_ids": [a["id"], b["id"]], "category": "scenery", "export_allowed": True},
+        headers=b["headers"],
+    )
     assert len(client.get(f"/trips/{trip['id']}/photos", headers=b["headers"]).json()) == 7
 
-    album = client.post(f"/trips/{trip['id']}/albums", headers=a["headers"])
-    assert album.status_code == 202
-    # TestClient runs background tasks before returning, so the album is done.
-    done = client.get(f"/albums/{album.json()['id']}", headers=b["headers"]).json()
-    assert done["status"] == "ready", done
-    content = done["album"]
-    assert len(content["chapters"]) == 2
-    assert content["stats"]["uploaded"] == 7 and content["stats"]["contributors"] == 2
-    assert content["cover"]["url"].startswith("/uploads/")
-    assert content["chapters"][0]["photos"][0]["layout"] == "hero"
-    assert all(p["caption"] for c in content["chapters"] for p in c["photos"])
-    assert content["ai"]["writing"] == ["templates"]
+    # Legacy /uploads and /albums routes are retired
+    assert client.post(f"/trips/{trip['id']}/albums", headers=a["headers"]).status_code == 410
+    assert client.get(f"/uploads/{first['id']}.jpg").status_code == 404
+
+    # Start and end trip -> queues personal Yaadein editions
+    assert client.post(f"/trips/{trip['id']}/start", headers=a["headers"]).status_code == 200
+    assert client.post(f"/trips/{trip['id']}/end", headers=a["headers"]).status_code == 200
+    worker.drain_jobs()
+
+    ed_b = client.get(f"/trips/{trip['id']}/album/me", headers=b["headers"]).json()
+    assert ed_b["state"] == "ready", ed_b
+    manifest = ed_b["manifest"]
+    assert len(manifest["chapters"]) == 2
+    assert manifest["cover"]["url"].startswith("/photos/")
+    assert all(p["caption"] for c in manifest["chapters"] for p in c["photos"])
+    assert client.get(manifest["cover"]["url"]).status_code == 401
+    assert client.get(manifest["cover"]["url"], headers=b["headers"]).status_code == 200
 
 
 def test_clustering_and_layout_helpers():

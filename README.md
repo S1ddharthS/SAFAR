@@ -1,78 +1,74 @@
 # SAFAR
 
-**Plan trips with AI. Travel together. Turn everyone's photos into a beautiful album.**
+**AI trip planner, travel buddies, live trip tools, and personal photo albums.**
 
-A Flutter app and a FastAPI backend that runs on your laptop.
+A Flutter app (`app/`) backed by a FastAPI + SQLAlchemy + Alembic service (`backend/`).
 
-| Feature | What it does | How |
-|---|---|---|
-| **AI trip planner** | "4 days in Kerala, ₹30k, love food and nature" gives a day-by-day plan with stays, places, food, transport, costs, tips and a map. "Ask AI to change" edits it. | Google Gemini (free tier) with a strict JSON schema; pins checked against OpenStreetMap |
-| **Travel together** | Invite friends with a code. Make a trip **open** so strangers on Explore can request to join, with host approval. **Travellers going your way** finds public trips to the same place on overlapping dates. | Region aliases (Munnar → Kerala), date overlap and shared interests |
-| **AI albums** | Everyone uploads photos. They're grouped into chapters by day and place; blurry shots and duplicates are removed, the best are picked, and each chapter gets a title, story and captions. Share as a PDF with photos. | EXIF GPS/time, OSM reverse geocoding, local **CLIP + LAION aesthetic on your GPU**, then Gemini vision writes the text |
+## Core capabilities
 
-The previous version of this repo is kept at git tag `v1-archive`.
-
----
+| Area | What it does | Implementation |
+| --- | --- | --- |
+| **AI Trip Planner** | Generates day-by-day itineraries, stays, food, budgets, and maps from natural-language prompts. | Gemini (`gemini-2.5-flash`) with Ollama fallback + OSM / Nominatim map checks |
+| **Travel Together** | Open trips on Explore, host-approved join requests, invite codes, companion matching, live check-ins, expenses & group chat. | Membership-enforced endpoints + notification deduplication |
+| **Personal Albums (Yaadein)** | Within a trip, uploads start `pending` and stay visible only to the uploader until recipients, category, and PDF export permission are confirmed. Each member receives their own filtered Story, Gallery, opaque link `/a/{opaque_id}`, and server-rendered PDF export. | `policy.py` auth checks, stripped display/thumb images (zero EXIF/GPS), authenticated `/photos/{id}/media/{variant}` streaming, durable DB `album_jobs` worker, ThreeUI book presets (`pine_paper`, `ocean_sand`, `ink_amber`), `fpdf2` PDFs, optional encrypted SFace/YuNet face matching |
 
 ## Project layout
 
-```
-backend/   FastAPI + SQLite + local uploads
-  app/ai.py         all LLM calls (Gemini → Ollama fallback)
-  app/vision.py     local GPU photo analysis (CLIP, aesthetic, blur, duplicates)
-  app/geo.py        EXIF, thumbnails, Nominatim, chapter clustering
-  app/pipelines.py  background jobs: album generation, photo analysis, map pins
-  app/routers/      users, trips, social (explore/join/matches), photos, albums
-  app/seed.py       demo users and open trips (password demo1234)
-  tests/            pytest
-app/       Flutter app (Android, iOS, web)
-  lib/core/         api client, session, theme, shared widgets
-  lib/features/     auth, home, explore, planner, trip (plan/people/photos/album tabs), album, profile
-```
+- `backend/app/` — FastAPI app, `policy.py` central access control, `album_engine.py`, `pdf_render.py`, `worker.py`, `face_matching.py`, `storage.py`, routers
+- `backend/alembic/` — Versioned migrations (`0001_baseline` -> `0002_yaadein`)
+- `backend/scripts/migrate_to_supabase.py` — One-time SQLite + `uploads/` migration helper to hosted Supabase Postgres & private Storage (runs `run_migrations()` before copying)
+- `app/lib/` — Flutter mobile/web app (Riverpod, GoRouter, ThreeUI, `flutter_secure_storage` token storage, `PhotoReviewScreen`, `PersonalAlbumScreen`)
 
-## 1. Backend (Windows, Python 3.11+)
+## 1. Backend setup (local or hosted)
 
 ```powershell
 cd backend
 python -m venv .venv
-.\.venv\Scripts\python -m pip install torch torchvision --index-url https://download.pytorch.org/whl/cu124   # GPU build
 .\.venv\Scripts\python -m pip install -r requirements.txt
-copy .env.example .env      # then put your key in GEMINI_API_KEY
+copy .env.example .env
+# Edit backend/.env with GEMINI_API_KEY and optional Supabase/UNSPLASH keys. Never commit .env!
+.\.venv\Scripts\python -m alembic upgrade head
 .\.venv\Scripts\python -m uvicorn app.main:app --host 0.0.0.0 --port 8000
 ```
 
-- Get a free Gemini key at https://aistudio.google.com/apikey.
-- Open http://localhost:8000/docs to try the API, and http://localhost:8000/health to see AI/GPU status.
-- The first start downloads the CLIP model (~600 MB) into `backend/models/`.
-- **Optional offline fallback:** install [Ollama](https://ollama.com), then `ollama pull qwen2.5:7b` (text) and `ollama pull qwen2.5vl:3b` (captions). They're used only when Gemini fails or the quota runs out.
-- Tests: `.\.venv\Scripts\python -m pytest -q`
+- API docs & health check: `http://localhost:8000/docs`, `http://localhost:8000/health`
+- Background worker runs embedded by default (`ENABLE_EMBEDDED_WORKER=true`), or run separately via:
+  ```powershell
+  .\.venv\Scripts\python -m app.worker
+  ```
+- Tests:
+  ```powershell
+  .\.venv\Scripts\python -m pytest -q
+  ```
+
+### Hosted deployment & security checklist
+
+- Configure `ENV=production` in `backend/.env` (or container env). Startup enforces:
+  - strong non-default `JWT_SECRET` (32+ chars)
+  - independent `FACE_TEMPLATE_KEY` (so JWT rotation never invalidates enrolled face templates)
+  - `ALLOW_DEMO_ACCOUNTS=false` and `SEED_DEMO=false`
+  - explicit `CORS_ORIGINS` (no `*`)
+  - `REQUIRE_HTTPS=true` behind your TLS reverse proxy
+- Use a **private** Supabase Storage bucket (`SUPABASE_BUCKET=photos`) and Session Pooler `DATABASE_URL`; never enable public object URLs.
+- For external `/a/{opaque_id}` links: configure `WEB_APP_URL`, `ANDROID_APP_PACKAGE`, `ANDROID_SHA256_CERT_FINGERPRINTS`, and `APPLE_TEAM_APP_ID` in backend env so `/.well-known/assetlinks.json` and `/.well-known/apple-app-site-association` serve valid manifests, and pass `-PSAFAR_APP_HOST=your.domain` when building Android release APKs.
+
+### React website
+
+Run `./run-supabase.cmd` from the backend directory for Supabase. The API runs the album worker in-process by default. Back up an existing database before first startup because the API runs Alembic migrations automatically.
+
+In a second terminal, run `npm ci` once in `web`, then `npm run dev`. See [web setup](web/README.md).
 
 ## 2. Flutter app
 
 ```powershell
 cd app
 flutter pub get
-flutter run -d chrome                 # quickest: runs in the browser
-flutter run                           # Android emulator / USB phone
+flutter run -d chrome --web-port 5173
 ```
 
-Server address (change it on the login screen under **Server**):
-- Android emulator: `http://10.0.2.2:8000` (default)
-- Real phone on the same Wi-Fi: `http://<your laptop IP>:8000` (find it with `ipconfig`; allow port 8000 in Windows Firewall)
-- Chrome: `http://localhost:8000`
-
-## 3. Demo script
-
-1. Sign in with the **Arjun** demo chip (all demo passwords: `demo1234`).
-2. **Plan with AI** → "4 days in Kerala, backwaters and seafood" → Generate → browse the days, stays, budget and map → **Save trip** with **Open trip** on.
-3. Open the seeded trip **Kerala with the gang** → **People**: "Travellers going your way" shows Ananya's overlapping Kerala trip.
-4. Sign out, sign in as **Rohan** → **Explore** → open a trip → **Request to join**. Sign back in as the host → People → **Approve**.
-5. In a trip → **Photos** → upload 15–30 real phone photos (originals keep GPS) → **Album** → **Generate** → watch the progress → read the album → **Share as PDF**.
-
-## Notes and limits
-
-- Plans are AI-suggested: check hotels, prices and opening hours before booking. Every place has an "Open in Maps" link.
-- Photo location comes from EXIF GPS. Android's photo picker can strip GPS from some photos; the app then uses the camera location, the phone's location or the trip location, and the photo is labelled with its location source. Photos sent through WhatsApp have no GPS or time.
-- The Gemini free tier has rate limits and may use data to improve Google products. Don't upload sensitive photos.
-- Nominatim (OpenStreetMap) allows 1 request per second; results are cached in the database.
-- Built for a laptop demo: SQLite, local disk storage, no email/push notifications.
+- Run analysis & tests:
+  ```powershell
+  flutter analyze
+  flutter test
+  ```
+- Local debug builds permit cleartext HTTP strictly to `localhost`, `127.0.0.1`, and Android emulator `10.0.2.2`; release builds require HTTPS.

@@ -31,22 +31,30 @@ class Api {
 
   Future<dynamic> post(String path, {Object? data}) => _run(() => dio.post(path, data: data));
 
+  Future<dynamic> put(String path, {Object? data}) => _run(() => dio.put(path, data: data));
+
   Future<dynamic> patch(String path, {Object? data}) => _run(() => dio.patch(path, data: data));
 
   Future<dynamic> delete(String path) => _run(() => dio.delete(path));
+
+  Future<List<int>> downloadBytes(String path) async {
+    final res = await _run(() => dio.get<List<int>>(path, options: Options(responseType: ResponseType.bytes)));
+    return (res as List).cast<int>();
+  }
 
   Future<dynamic> upload(
     String path,
     FormData form, {
     void Function(int sent, int total)? onProgress,
     CancelToken? cancel,
+    String method = 'POST',
   }) =>
-      _run(() => dio.post(
+      _run(() => dio.request(
             path,
             data: form,
             onSendProgress: onProgress,
             cancelToken: cancel,
-            options: Options(sendTimeout: const Duration(minutes: 10), receiveTimeout: const Duration(minutes: 5)),
+            options: Options(method: method, sendTimeout: const Duration(minutes: 10), receiveTimeout: const Duration(minutes: 5)),
           ));
 
   Future<dynamic> _run(Future<Response<dynamic>> Function() call) async {

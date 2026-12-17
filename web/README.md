@@ -34,6 +34,6 @@ For a production deployment, serve the built `dist` directory over HTTPS with th
 
 ## Browser behaviour
 
-Chat, check-ins, notifications and live trips refresh periodically. Album links require trip membership. Use Print / Save PDF to export an album. A check-in can notify trip members. Sending an SMS or WhatsApp message requires completing the action in the messaging app. Available phone, sharing, navigation and ride apps depend on the device.
+Chat, check-ins, notifications and live trips refresh periodically. Review uploads in Photos to choose who can see each image. Personal Yaadein albums include photos shared with you. Prepare PDF exports only photos approved for export. A check-in can notify trip members. Sending an SMS or WhatsApp message requires completing the action in the messaging app. Available phone, sharing, navigation and ride apps depend on the device.
 
 The homepage uses locally bundled AI-generated destination illustrations. Trip images, AI responses, weather and recommendations come from the existing services.

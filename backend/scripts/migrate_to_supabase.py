@@ -22,7 +22,7 @@ from sqlalchemy import create_engine, insert, select, text  # noqa: E402
 
 from app import models  # noqa: E402,F401  (registers tables)
 from app.config import settings  # noqa: E402
-from app.db import IS_SQLITE, Base, engine, lock_down_tables  # noqa: E402
+from app.db import IS_SQLITE, Base, engine, lock_down_tables, run_migrations  # noqa: E402
 from app.storage import storage  # noqa: E402
 
 SOURCE = ROOT / "safar.db"
@@ -43,7 +43,7 @@ def main() -> None:
     source = create_engine(f"sqlite:///{Path(args.source).as_posix()}")
 
     print(f"Target database: {engine.url.host}")
-    Base.metadata.create_all(engine)
+    run_migrations()
     lock_down_tables()
     tables = Base.metadata.sorted_tables  # parents before children
 
@@ -70,15 +70,34 @@ def main() -> None:
 
     storage.ensure_bucket()
     with engine.connect() as conn:
-        paths = [p for row in conn.execute(text("SELECT file_path, thumb_path FROM photos")) for p in row if p]
-    print(f"Uploading {len(paths)} photo files to bucket '{settings.supabase_bucket}'...")
+        photo_paths = [
+            p
+            for row in conn.execute(text("SELECT file_path, display_path, thumb_path FROM photos"))
+            for p in row
+            if p
+        ]
+        export_paths = [
+            row[0]
+            for row in conn.execute(text("SELECT file_path FROM album_exports"))
+            if row[0]
+        ]
+        paths = photo_paths + export_paths
+    print(f"Uploading {len(paths)} private media/export files to bucket '{settings.supabase_bucket}'...")
     missing = 0
     for n, rel in enumerate(paths, 1):
         local = UPLOADS / rel
         if not local.is_file():
             missing += 1
             continue
-        mime = "image/png" if rel.endswith(".png") else "image/webp" if rel.endswith(".webp") else "image/jpeg"
+        mime = (
+            "application/pdf"
+            if rel.endswith(".pdf")
+            else "image/png"
+            if rel.endswith(".png")
+            else "image/webp"
+            if rel.endswith(".webp")
+            else "image/jpeg"
+        )
         storage.put(rel, local.read_bytes(), mime)
         if n % 20 == 0:
             print(f"  {n}/{len(paths)}")

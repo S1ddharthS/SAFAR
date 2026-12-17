@@ -15,6 +15,7 @@ IconData notificationIcon(String kind) => switch (kind) {
       'match' => Icons.connect_without_contact,
       'expense' || 'settlement' => Icons.account_balance_wallet_outlined,
       'proposal' || 'proposal_applied' => Icons.how_to_vote_outlined,
+      'photo_review_needed' => Icons.fact_check_outlined,
       'album_ready' => Icons.auto_stories_outlined,
       'check_in' => Icons.verified_user_outlined,
       'sos' => Icons.sos_outlined,
@@ -59,13 +60,17 @@ class CountBadge extends StatelessWidget {
 class NotificationsScreen extends ConsumerWidget {
   const NotificationsScreen({super.key});
 
+  static const _shellRoots = {'/home', '/explore', '/plan', '/trips', '/profile'};
+
   Future<void> _open(BuildContext context, WidgetRef ref, Json n) async {
     if (n['read'] != true) {
       ref.read(apiProvider).post('/notifications/${n['id']}/read').ignore();
       ref.read(unreadNotificationsProvider.notifier).update((c) => c > 0 ? c - 1 : 0);
     }
     final link = '${n['link'] ?? ''}';
-    if (link.startsWith('/')) {
+    if (_shellRoots.contains(link)) {
+      context.go(link);
+    } else if (link.startsWith('/')) {
       await context.push(link);
     }
     ref.invalidate(notificationsProvider);

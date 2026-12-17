@@ -2,12 +2,15 @@
 
 from sqlalchemy.orm import Session
 
-from app.models import Album, JoinRequest, Message, Photo, Trip, TripMember, User
-from app import trip_state
+from app import policy, trip_state
+from app.models import JoinRequest, Message, Photo, PhotoGrant, Trip, TripMember, User
 
 
-def upload_url(rel_path: str) -> str:
-    return f"/uploads/{rel_path}" if rel_path else ""
+def media_url(photo_id: str, variant: str = "display", scope: str = "view") -> str:
+    if not photo_id:
+        return ""
+    base = f"/photos/{photo_id}/media/{variant}"
+    return f"{base}?scope=manage" if scope == "manage" else base
 
 
 def user_public(user: User, trip_count: int | None = None) -> dict:
@@ -33,11 +36,13 @@ def member_count(db: Session, trip_id: str) -> int:
 
 def trip_summary(db: Session, trip: Trip, viewer_id: str | None = None) -> dict:
     members = member_count(db, trip.id)
+    is_member = viewer_id is not None and policy.current_member(db, viewer_id, trip.id) is not None
     cover = (
-        db.query(Photo)
-        .filter(Photo.trip_id == trip.id)
+        policy.permitted_photos_query(db, viewer_id, trip.id, "view")
         .order_by(Photo.aesthetic.desc())
         .first()
+        if is_member
+        else None
     )
     data = {
         "id": trip.id,
@@ -56,6 +61,7 @@ def trip_summary(db: Session, trip: Trip, viewer_id: str | None = None) -> dict:
         "is_over": trip_state.is_over(trip),
         "started_at": trip.started_at.isoformat() if trip.started_at else None,
         "ended_at": trip.ended_at.isoformat() if trip.ended_at else None,
+        "album_revision": trip.album_revision,
         "max_members": trip.max_members,
         "member_count": members,
         "seats_left": max(trip.max_members - members, 0),
@@ -64,7 +70,7 @@ def trip_summary(db: Session, trip: Trip, viewer_id: str | None = None) -> dict:
         "has_plan": bool(trip.plan_json),
         "lat": trip.lat,
         "lon": trip.lon,
-        "cover_url": upload_url(cover.thumb_path) if cover else (trip.cover_image_url or ""),
+        "cover_url": media_url(cover.id, "thumb") if cover else (trip.cover_image_url or ""),
         "cover_credit": "" if cover else (trip.cover_credit or ""),
         "host": user_public(trip.owner),
         "created_at": trip.created_at.isoformat(),
@@ -82,9 +88,9 @@ def trip_summary(db: Session, trip: Trip, viewer_id: str | None = None) -> dict:
                 break
     if viewer_id is not None:
         role = None
-        if trip.owner_id == viewer_id:
+        if trip.owner_id == viewer_id and is_member:
             role = "owner"
-        elif any(m.user_id == viewer_id for m in trip.members):
+        elif is_member:
             role = "member"
         data["my_role"] = role
         if role is not None:
@@ -112,19 +118,84 @@ def trip_detail(db: Session, trip: Trip, viewer_id: str) -> dict:
         {**user_public(m.user), "role": m.role, "joined_at": m.joined_at.isoformat()}
         for m in sorted(trip.members, key=lambda m: (m.role != "owner", m.joined_at))
     ]
-    data["photo_count"] = (
-        db.query(Photo).filter(Photo.trip_id == trip.id).count() if is_member else 0
-    )
+    if is_member:
+        data["photo_count"] = policy.permitted_photos_query(db, viewer_id, trip.id, "view").count()
+        manage_q = policy.permitted_photos_query(db, viewer_id, trip.id, "manage")
+        data["my_upload_count"] = manage_q.count()
+        data["pending_review_count"] = manage_q.filter(
+            Photo.state.in_(["pending", "suspended", "quarantined"])
+        ).count()
+    else:
+        data["photo_count"] = 0
+        data["my_upload_count"] = 0
+        data["pending_review_count"] = 0
     return data
 
 
-def photo_out(photo: Photo) -> dict:
+def photo_viewer_out(photo: Photo, viewer_id: str = "", favorite: bool = False) -> dict:
+    """Authorized gallery/viewer projection without raw GPS coordinates or storage keys."""
     return {
         "id": photo.id,
         "trip_id": photo.trip_id,
         "user": {"id": photo.user.id, "name": photo.user.name},
-        "url": upload_url(photo.file_path),
-        "thumb_url": upload_url(photo.thumb_path),
+        "url": media_url(photo.id, "display"),
+        "thumb_url": media_url(photo.id, "thumb"),
+        "taken_at": photo.taken_at.isoformat(),
+        "place_name": photo.place_name,
+        "width": photo.width,
+        "height": photo.height,
+        "analyzed": photo.analyzed,
+        "is_blurry": photo.is_blurry,
+        "aesthetic": round(photo.aesthetic, 2),
+        "tags": photo.tags or [],
+        "caption": photo.caption,
+        "category": photo.category,
+        "export_allowed": bool(photo.export_allowed),
+        "is_favorite": bool(favorite),
+        "is_mine": photo.user_id == viewer_id,
+        "stop_day": photo.stop_day,
+        "stop_index": photo.stop_index,
+    }
+
+
+def photo_manage_out(
+    photo: Photo,
+    grants: list[PhotoGrant],
+    members_by_id: dict[str, str],
+) -> dict:
+    """Uploader-only management/review projection (separate from album/gallery access)."""
+    active_ids = [g.member_id for g in grants if g.revoked_at is None and g.member_id in members_by_id]
+    raw_suggestions = photo.suggested_audience or []
+    suggestions = []
+    for item in raw_suggestions:
+        if isinstance(item, dict):
+            mid = str(item.get("member_id", ""))
+            if mid in members_by_id:
+                suggestions.append({
+                    "member_id": mid,
+                    "name": members_by_id[mid],
+                    "score": item.get("score"),
+                    "source": item.get("source", "face"),
+                })
+        elif isinstance(item, str) and item in members_by_id:
+            suggestions.append({"member_id": item, "name": members_by_id[item], "source": "face"})
+
+    return {
+        "id": photo.id,
+        "trip_id": photo.trip_id,
+        "user": {"id": photo.user.id, "name": photo.user.name},
+        "url": media_url(photo.id, "display", scope="manage"),
+        "thumb_url": media_url(photo.id, "thumb", scope="manage"),
+        "state": photo.state,
+        "category": photo.category,
+        "export_allowed": bool(photo.export_allowed),
+        "version": photo.version,
+        "batch_id": photo.batch_id,
+        "recipient_ids": active_ids,
+        "recipients": [{"id": mid, "name": members_by_id[mid]} for mid in active_ids],
+        "suggestions": suggestions,
+        "suggested_bucket": photo.suggested_bucket,
+        "suspend_reason": photo.suspend_reason,
         "taken_at": photo.taken_at.isoformat(),
         "time_source": photo.time_source,
         "lat": photo.lat,
@@ -140,6 +211,7 @@ def photo_out(photo: Photo) -> dict:
         "caption": photo.caption,
         "stop_day": photo.stop_day,
         "stop_index": photo.stop_index,
+        "created_at": photo.created_at.isoformat(),
     }
 
 
@@ -153,56 +225,6 @@ def join_request_out(req: JoinRequest) -> dict:
         "status": req.status,
         "created_at": req.created_at.isoformat(),
     }
-
-
-def album_out(db: Session, album: Album) -> dict:
-    data = {
-        "id": album.id,
-        "trip_id": album.trip_id,
-        "status": album.status,
-        "stage": album.stage,
-        "progress": album.progress,
-        "title": album.title,
-        "subtitle": album.subtitle,
-        "error": album.error,
-        "created_at": album.created_at.isoformat(),
-        "album": None,
-    }
-    if album.album_json:
-        content = dict(album.album_json)
-        ids = {content.get("cover_photo_id")}
-        for chapter in content.get("chapters", []):
-            ids.update(p["id"] for p in chapter.get("photos", []))
-        ids.discard(None)
-        photos = {p.id: p for p in db.query(Photo).filter(Photo.id.in_(ids)).all()} if ids else {}
-
-        def resolve(pid: str | None) -> dict | None:
-            photo = photos.get(pid) if pid else None
-            if photo is None:
-                return None
-            return {
-                "id": photo.id,
-                "url": upload_url(photo.file_path),
-                "thumb_url": upload_url(photo.thumb_path),
-                "width": photo.width,
-                "height": photo.height,
-                "taken_at": photo.taken_at.isoformat(),
-                "place_name": photo.place_name,
-                "by": photo.user.name,
-            }
-
-        content["cover"] = resolve(content.get("cover_photo_id"))
-        chapters = []
-        for chapter in content.get("chapters", []):
-            items = []
-            for item in chapter.get("photos", []):
-                resolved = resolve(item["id"])
-                if resolved:
-                    items.append({**resolved, "caption": item.get("caption", ""), "layout": item.get("layout", "half")})
-            chapters.append({**chapter, "photos": items})
-        content["chapters"] = chapters
-        data["album"] = content
-    return data
 
 
 def unread_messages(db: Session, trip_id: str, user_id: str) -> int:

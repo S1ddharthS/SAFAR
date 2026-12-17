@@ -13,6 +13,7 @@ with tempfile.TemporaryDirectory() as directory:
         UPLOAD_DIR=str(root / 'uploads'), MODEL_DIR=str(root / 'models'),
         SUPABASE_URL='', SUPABASE_SERVICE_KEY='', ENABLE_VISION='false',
         ENABLE_COVERS='false', ENABLE_GEOCODING='false', SEED_DEMO='true',
+        ENABLE_EMBEDDED_WORKER='false', ENABLE_FACE_MATCHING='false', ALLOW_DEMO_ACCOUNTS='true',
         OLLAMA_URL='http://127.0.0.1:9', GEMINI_API_KEY='', UNSPLASH_ACCESS_KEY='',
         JWT_SECRET='temporary-test-key-for-local-integration-only',
     )
@@ -32,7 +33,7 @@ with tempfile.TemporaryDirectory() as directory:
         data = {'/trips':trips}
         for url in ['/me','/me/safety','/me/notifications','/me/join-requests','/me/invitations','/explore'] + [
             base + path for path in ['', '/expenses','/expenses/balances','/checklist','/messages?limit=200',
-                '/live','/check-ins','/photos','/albums','/proposals','/matches','/join-requests']
+                '/live','/check-ins','/photos','/album/me','/proposals','/matches','/join-requests']
         ]:
             response = api.get(url)
             response.raise_for_status()

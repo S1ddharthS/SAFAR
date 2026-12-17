@@ -1,8 +1,36 @@
-import { useState } from "react";
+import { useEffect, useState, type ImgHTMLAttributes } from "react";
 import { Link } from "react-router-dom";
 import { Expand, MountainSnow, ArrowUpRight } from "lucide-react";
-import { base, Dialog, type Data, useData, Wait } from "./core";
+import { base, Dialog, http, type Data, useData, Wait } from "./core";
 import "./pictures.css";
+
+// Private media needs the same bearer header as API calls. Never send it to stock image hosts.
+export function Media({ src, ...props }: ImgHTMLAttributes<HTMLImageElement> & { src: string }) {
+  const privatePhoto = /^\/photos\/[\w-]+\/media\/(thumb|display)(\?scope=manage)?$/.test(src);
+  const [loaded, setLoaded] = useState<{ path: string; url: string }>();
+  useEffect(() => {
+    if (!privatePhoto) return;
+    const controller = new AbortController();
+    let url = "";
+    http
+      .get<Blob>(src, { signal: controller.signal, responseType: "blob" })
+      .then((r) => {
+        if (controller.signal.aborted) return;
+        url = URL.createObjectURL(r.data);
+        setLoaded({ path: src, url });
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setLoaded({ path: src, url: "" });
+      });
+    return () => {
+      controller.abort();
+      if (url) URL.revokeObjectURL(url);
+    };
+  }, [src, privatePhoto]);
+  if (!privatePhoto) return <img {...props} src={src} />;
+  if (loaded?.path !== src) return <span aria-label="Loading photo" />;
+  return loaded.url ? <img {...props} src={loaded.url} /> : <small>Photo unavailable</small>;
+}
 
 type Picture = { src: string; credit?: string; title: string; original?: string };
 function localPicture(place: string): Picture | undefined {
@@ -57,7 +85,7 @@ function PictureView({
       </div>
     ) : null;
   const img = (
-    <img
+    <Media
       key={photo.src}
       src={photo.src}
       alt={photo.title}
@@ -85,7 +113,7 @@ function PictureView({
       {photo.credit && <figcaption title={photo.credit}>{photo.credit}</figcaption>}
       {open && (
         <Dialog title={photo.title} close={() => set(false)}>
-          <img
+          <Media
             className="pictureOriginal"
             src={photo.original || photo.src}
             alt={photo.title}
