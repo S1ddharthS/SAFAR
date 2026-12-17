@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -49,6 +51,38 @@ class _Workspace extends ConsumerStatefulWidget {
 class _WorkspaceState extends ConsumerState<_Workspace> {
   _Section _section = _Section.overview;
   bool _checkedJoinNotice = false;
+  Timer? _pictureTimer;
+  int _pictureRefreshes = 0;
+
+  void _schedulePictures() {
+    _pictureTimer?.cancel();
+    if (trip['images_pending'] != true || _pictureRefreshes >= 24) return;
+    _pictureTimer = Timer(const Duration(seconds: 15), () {
+      if (!mounted) return;
+      if (WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed ||
+          ref.read(tripProvider(id)).isLoading) {
+        _schedulePictures();
+        return;
+      }
+      _pictureRefreshes++;
+      ref.invalidate(tripProvider(id));
+    });
+  }
+
+  @override
+  void didUpdateWidget(covariant _Workspace oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.trip['id'] != id || oldWidget.trip['images_pending'] != true) {
+      _pictureRefreshes = 0;
+    }
+    _schedulePictures();
+  }
+
+  @override
+  void dispose() {
+    _pictureTimer?.cancel();
+    super.dispose();
+  }
 
   Json get trip => widget.trip;
   String get id => trip['id'] as String;
@@ -57,6 +91,7 @@ class _WorkspaceState extends ConsumerState<_Workspace> {
   @override
   void initState() {
     super.initState();
+    _schedulePictures();
     WidgetsBinding.instance.addPostFrameCallback((_) => _maybeShowJoinPrivacy());
   }
 

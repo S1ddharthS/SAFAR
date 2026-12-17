@@ -78,7 +78,7 @@ class PlacePolaroid extends StatelessWidget {
     final faded = look == StopLook.upcoming || look == StopLook.skipped;
     final image = '${stop['image'] ?? ''}';
     final people = ((stop['people'] as List?) ?? const []).map((e) => Json.from(e as Map)).toList();
-    final atHere = people.where((p) => p['status'] == 'reached').toList();
+    final atHere = people.where((p) => p['status'] == 'reached' && p['stale'] != true).toList();
 
     final photo = SizedBox(
       height: here ? 170 : 128,
@@ -186,6 +186,11 @@ class PlacePolaroid extends StatelessWidget {
 
   List<Widget> _controls(BuildContext context) {
     final palette = context.safar;
+    final following = stop['following'] == true;
+    final leading = stop['leading'] == true;
+    if (following && look != StopLook.here && look != StopLook.visited) {
+      return [];
+    }
     switch (look) {
       case StopLook.here:
         final checklist = ((stop['checklist'] as List?) ?? const []);
@@ -209,6 +214,7 @@ class PlacePolaroid extends StatelessWidget {
             const SizedBox(height: 10),
             StickyNote(text: '${stop['my_note']}'),
           ],
+          if (!following) ...[
           const SizedBox(height: 14),
           SizedBox(
             width: double.infinity,
@@ -216,10 +222,11 @@ class PlacePolaroid extends StatelessWidget {
             child: FilledButton(
               style: FilledButton.styleFrom(backgroundColor: dayColor, foregroundColor: Colors.white),
               onPressed: actions.onLeave,
-              child: const Text('Leaving  ➜', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+              child: Text(leading ? 'Leave together' : 'Leaving  ➜', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
             ),
           ),
           Center(child: TextButton(onPressed: actions.onUndo, child: Text('Not here yet? Undo', style: TextStyle(color: palette.muted)))),
+          ],
         ];
       case StopLook.next:
       case StopLook.onWay:
@@ -231,19 +238,19 @@ class PlacePolaroid extends StatelessWidget {
             child: FilledButton(
               style: FilledButton.styleFrom(backgroundColor: dayColor, foregroundColor: Colors.white),
               onPressed: actions.onReach,
-              child: const Text('📍  I\'ve reached', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+              child: Text(leading ? 'Group arrived' : "I've reached", style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
             ),
           ),
-          Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+          Wrap(alignment: WrapAlignment.center, children: [
             if (look == StopLook.next) TextButton(onPressed: actions.onGo, child: const Text('🚗 Heading there')),
-            TextButton(onPressed: actions.onSkip, child: Text('Skip', style: TextStyle(color: palette.muted))),
+            TextButton(onPressed: actions.onSkip, child: Text(leading ? 'Skip for group' : 'Skip', style: TextStyle(color: palette.muted))),
           ]),
         ];
       case StopLook.upcoming:
         return [
           Align(
             alignment: Alignment.centerRight,
-            child: TextButton(onPressed: actions.onReach, child: const Text('Reached already?')),
+            child: TextButton(onPressed: actions.onReach, child: Text(leading ? 'Group arrived here?' : 'Reached already?')),
           ),
         ];
       case StopLook.visited:

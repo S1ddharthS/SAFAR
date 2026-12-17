@@ -12,7 +12,11 @@ import { Checklist, Expenses } from "./Organise";
 import { Home } from "./Home";
 import { type ReactNode } from "react";
 const me = { id: "a", name: "Test", interests: ["nature"] };
-const t = { id: "1", members: [me, { id: "b", name: "Friend" }], my_role: "owner" };
+const t = {
+  id: "1",
+  members: [me, { id: "b", name: "Friend" }],
+  my_role: "owner",
+};
 const plan = {
   title: "Kerala by boat",
   destination: "Kerala",
@@ -22,7 +26,14 @@ const plan = {
   ],
 };
 const stops = [
-  { name: "Cafe", index: 0, my_status: "reached", people: [], checklist: [] },
+  {
+    name: "Cafe",
+    index: 0,
+    journey_version: "v1",
+    my_status: "reached",
+    people: [],
+    checklist: [],
+  },
   {
     name: "Museum",
     index: 1,
@@ -35,15 +46,43 @@ const stops = [
 ];
 const responses: Record<string, unknown> = {
   "/trips/1/photos": [
-    { id: "one", url: "/uploads/original.jpg", thumb_url: "/uploads/thumb.jpg", caption: "Our stop" },
+    {
+      id: "one",
+      url: "/uploads/original.jpg",
+      thumb_url: "/uploads/thumb.jpg",
+      caption: "Our stop",
+    },
   ],
   "/me": me,
   "/ai/plan": { plan },
   "/trips": t,
   "/trips/1/expenses": { categories: ["food"], items: [] },
-  "/trips/1/expenses/balances": { total: 0, my_share: 0, by_category: {}, transfers: [] },
+  "/trips/1/expenses/balances": {
+    total: 0,
+    my_share: 0,
+    by_category: {},
+    transfers: [],
+  },
   "/trips/1/checklist": [],
-  "/trips/1/live": { day: { day: 1 }, status: "live", total_days: 1, progress: { done: 0, total: 2 }, stops },
+  "/trips/1/live": {
+    day: { day: 1 },
+    status: "live",
+    group_done: 0,
+    travellers: [
+      { id: "me", is_me: true },
+      {
+        id: "p",
+        name: "Priya",
+        status: "reached",
+        place: "Cafe",
+        stale: true,
+        minutes_ago: 21,
+      },
+    ],
+    total_days: 1,
+    progress: { done: 0, total: 2 },
+    stops,
+  },
   "/trips/1/stops/1/0/leave": { stops, next_index: 1 },
   "/trips/1/route?day=1&from_index=0&to_index=1": {
     modes: [{ label: "Bus", minutes: 75, cost: 15 }],
@@ -65,7 +104,13 @@ beforeEach(() => {
     const url = config.url!;
     if (config.method === "post") sent(url, config.data && JSON.parse(config.data));
     if (!(url in responses)) throw new Error("Missing fixture " + url);
-    return { config, data: responses[url], headers: {}, status: 200, statusText: "OK" };
+    return {
+      config,
+      data: responses[url],
+      headers: {},
+      status: 200,
+      statusText: "OK",
+    };
   };
 });
 afterEach(() => {
@@ -96,7 +141,9 @@ test("preview links to each day and opens full uploaded photos", async () => {
       t={{
         ...t,
         photo_count: 1,
-        plan: { days: [{ day: 2, title: "Fort", base: "Kochi", image: "/fort.jpg" }] },
+        plan: {
+          days: [{ day: 2, title: "Fort", base: "Kochi", image: "/fort.jpg" }],
+        },
       }}
     />,
   );
@@ -116,7 +163,15 @@ test("a broken cover falls back to the actual itinerary with its own credit", ()
         cover_credit: "Wrong credit",
         plan: {
           days: [
-            { items: [{ name: "Gateway", image: "/gateway.jpg", image_credit: "Gateway photographer" }] },
+            {
+              items: [
+                {
+                  name: "Gateway",
+                  image: "/gateway.jpg",
+                  image_credit: "Gateway photographer",
+                },
+              ],
+            },
           ],
         },
       }}
@@ -156,7 +211,12 @@ test("planner saves the generated itinerary and dates", async () => {
   await waitFor(() =>
     expect(sent).toHaveBeenCalledWith(
       "/trips",
-      expect.objectContaining({ plan, start_date: "2028-02-28", end_date: "2028-02-29", is_public: false }),
+      expect.objectContaining({
+        plan,
+        start_date: "2028-02-28",
+        end_date: "2028-02-29",
+        is_public: false,
+      }),
     ),
   );
 });
@@ -169,7 +229,11 @@ test("expense splits reflect the selected members", async () => {
   await waitFor(() =>
     expect(sent).toHaveBeenCalledWith(
       "/trips/1/expenses",
-      expect.objectContaining({ amount: 210, paid_by: "a", split_between: ["a"] }),
+      expect.objectContaining({
+        amount: 210,
+        paid_by: "a",
+        split_between: ["a"],
+      }),
     ),
   );
 });
@@ -188,8 +252,32 @@ test("assigned checklist item is posted", async () => {
 });
 test("leaving opens route options and heading out targets the next stop", async () => {
   const user = mount(<Journey t={t} />);
+  await user.click(await screen.findByText("Group check-ins (2)"));
+  expect(screen.getByText(/Last update: Arrived at Cafe/)).toBeTruthy();
   await user.click(await screen.findByText("Leaving →"));
+  await waitFor(() =>
+    expect(sent).toHaveBeenCalledWith("/trips/1/stops/1/0/leave", {
+      journey_version: "v1",
+    }),
+  );
   await screen.findByText(/Bus · 75 min/);
   await user.click(screen.getByText("I'm going"));
   await waitFor(() => expect(sent).toHaveBeenCalledWith("/trips/1/stops/1/1/go", undefined));
+});
+
+test("followers see host updates without movement controls and can split off", async () => {
+  const url = "/trips/1/live";
+  const original = responses[url] as object;
+  responses[url] = { ...original, host_name: "Priya", following: true, together_count: 2, is_owner: false };
+  responses[url + "/1/mode/independent"] = {};
+  try {
+    const user = mount(<Journey t={t} />);
+    await screen.findByText("Following Priya");
+    expect(screen.queryByText(/^Leaving/)).toBeNull();
+    expect(screen.queryByText("I've reached")).toBeNull();
+    await user.click(screen.getByText("Travel separately"));
+    await waitFor(() => expect(sent).toHaveBeenCalledWith(url + "/1/mode/independent", undefined));
+  } finally {
+    responses[url] = original;
+  }
 });

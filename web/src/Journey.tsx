@@ -17,6 +17,27 @@ import {
 import { UploadPhotos } from "./Photos";
 import { DayPicture, PlacePicture, StopPhotos } from "./Pictures";
 import { MapView } from "./Planner";
+function reportText(m: Data) {
+  if (m.minutes_ago == null) return "No update for this day";
+  const age =
+    m.minutes_ago === 0
+      ? "just now"
+      : m.minutes_ago < 60
+        ? m.minutes_ago + " min ago"
+        : Math.floor(m.minutes_ago / 60) + "h ago";
+  const actions: Record<string, string> = {
+    reached: "Arrived at",
+    left: "Left",
+    on_way: "Heading to",
+    skipped: "Skipped",
+  };
+  return (m.stale ? "Last update: " : "") + actions[m.status] + " " + m.place + " - " + age;
+}
+
+function version(stop: Data) {
+  return stop.journey_version ? { journey_version: stop.journey_version } : undefined;
+}
+
 function RouteDetails({
   t,
   day,
@@ -74,7 +95,10 @@ function RouteDetails({
               disabled={busy}
               onClick={() =>
                 run(async () => {
-                  await post(b + "/stops/" + day + "/insert", { ...s, after_index: from.index });
+                  await post(b + "/stops/" + day + "/insert", {
+                    ...s,
+                    after_index: from.index,
+                  });
                   close();
                 }, "Stop added")
               }
@@ -90,12 +114,12 @@ function RouteDetails({
             disabled={busy}
             onClick={() =>
               run(async () => {
-                await post(b + "/stops/" + day + "/" + to.index + "/go");
+                await post(b + "/stops/" + day + "/" + to.index + "/go", version(to));
                 close();
               })
             }
           >
-            I'm going
+            {to.leading ? "Go together" : "I'm going"}
           </button>
         )}
         <button className="soft" onClick={close}>
@@ -108,7 +132,9 @@ function RouteDetails({
 export default function Journey({ t }: { t: Data }) {
   const b = base(t),
     [day, set] = useState(0),
-    q = useData(b + "/live" + (day ? "?day=" + day : ""), 20000),
+    q = useData(b + "/live" + (day ? "?day=" + day : ""), (data) =>
+      data?.status === "live" ? 10000 : 20000,
+    ),
     d = q.data,
     { busy, run } = useTask(),
     [route, show] = useState<{ from: Data; to: Data }>();
@@ -166,10 +192,61 @@ export default function Journey({ t }: { t: Data }) {
       <p>
         {d.day.date} · {d.progress.done} / {d.progress.total} stops complete
       </p>
+      {q.isError && <p role="alert">Updates paused. Check your connection and refresh.</p>}
+      {live && d.travellers?.length > 1 && (
+        <div className="panel stack">
+          {d.together_count != null && (
+            <>
+              <strong>
+                {d.is_owner
+                  ? "You're leading"
+                  : d.following
+                    ? "Following " + d.host_name
+                    : "Travelling separately"}
+              </strong>
+              <p>
+                {d.is_owner
+                  ? "Your stop updates move " +
+                    d.together_count +
+                    " of " +
+                    d.travellers.length +
+                    " people, including you."
+                  : d.following
+                    ? "The host updates stops for you. Staying back?"
+                    : "Only your own updates move you."}
+              </p>
+              {!d.is_owner && (
+                <button
+                  className="soft"
+                  disabled={busy}
+                  onClick={() =>
+                    run(() => post(b + "/live/" + n + "/mode/" + (d.following ? "independent" : "together")))
+                  }
+                >
+                  {d.following ? "Travel separately" : "Rejoin group"}
+                </button>
+              )}
+            </>
+          )}
+          <details>
+            <summary>Group check-ins ({d.travellers.length})</summary>
+            <p>
+              {d.group_done} of {d.progress.total} stops finished by everyone
+            </p>
+            {d.travellers.map((m: Data) => (
+              <p key={m.id}>
+                <strong>{m.is_me ? "You" : m.name}</strong> {m.independent && "Separate - "}
+                {m.via_host && "Via host - "}
+                {reportText(m)}
+              </p>
+            ))}
+          </details>
+        </div>
+      )}
       <progress value={d.progress.done} max={d.progress.total || 1} />
       {d.day_complete && (
         <div className="panel">
-          Day complete · {d.stops.filter((x: Data) => x.status === "left").length} visited ·{" "}
+          Day complete · {d.stops.filter((x: Data) => x.my_status === "left").length} visited ·{" "}
           {d.stops.reduce((a: number, x: Data) => a + x.photo_count, 0)} photos{" "}
           {d.has_next_day && <button onClick={() => set(n + 1)}>Next day</button>}
         </div>
@@ -184,9 +261,12 @@ export default function Journey({ t }: { t: Data }) {
           visited = status === "reached" || status === "left";
         function act(a: string) {
           run(async () => {
-            const result = await post(path + "/" + a);
+            const result = await post(path + "/" + a, version(s)).catch((error) => {
+              void q.refetch();
+              throw error;
+            });
             if (a === "leave" && result.next_index != null)
-              show({ from: s, to: result.stops[result.next_index] });
+              show({ from: s, to: { ...result.stops[result.next_index], leading: d?.leading } });
           });
         }
         return (
@@ -214,7 +294,16 @@ export default function Journey({ t }: { t: Data }) {
                 minutes at this stop
               </small>
             )}
-            <small>{s.people.map((m: Data) => m.name + " · " + m.status).join(", ")}</small>
+            <small>
+              {s.people
+                .map(
+                  (m: Data) =>
+                    m.name +
+                    " · " +
+                    (m.stale ? "last update " + m.minutes_ago + " min ago" : m.status.replace("_", " ")),
+                )
+                .join(", ")}
+            </small>
             <div className="line">
               <External url={maps(s)}>Map ↗</External>
               {i > 0 && (
@@ -222,31 +311,31 @@ export default function Journey({ t }: { t: Data }) {
                   Route here
                 </button>
               )}
-              {live && (
+              {live && !d.following && (
                 <>
                   {!visited && status !== "skipped" && (
                     <>
                       {!status && (
                         <button disabled={busy} onClick={() => act("go")}>
-                          Heading there
+                          {d.leading ? "Go together" : "Heading there"}
                         </button>
                       )}
                       <button disabled={busy} onClick={() => act("reach")}>
-                        I've reached
+                        {d.leading ? "Group arrived" : "I've reached"}
                       </button>
                       <button disabled={busy} className="soft" onClick={() => act("skip")}>
-                        Skip
+                        {d.leading ? "Skip for group" : "Skip"}
                       </button>
                     </>
                   )}
                   {status === "reached" && (
                     <button className="primary" disabled={busy} onClick={() => act("leave")}>
-                      Leaving →
+                      {d.leading ? "Leave together" : "Leaving \u2192"}
                     </button>
                   )}
                   {status && (
                     <button disabled={busy} className="soft" onClick={() => act("undo")}>
-                      Undo
+                      {d.leading ? "Undo for group" : "Undo"}
                     </button>
                   )}
                 </>
@@ -261,7 +350,14 @@ export default function Journey({ t }: { t: Data }) {
                     className="line"
                     onSubmit={(e) => {
                       const v = fields(e);
-                      run(() => patch(path, { rating: +v.rating || null, note: v.note }), "Memory saved");
+                      run(
+                        () =>
+                          patch(path, {
+                            rating: +v.rating || null,
+                            note: v.note,
+                          }),
+                        "Memory saved",
+                      );
                     }}
                   >
                     <select name="rating" aria-label="Rating" defaultValue={s.my_rating || ""}>
@@ -297,7 +393,11 @@ export default function Journey({ t }: { t: Data }) {
                     const f = e.currentTarget,
                       v = fields(e);
                     run(async () => {
-                      await post(b + "/checklist", { ...v, stop_day: n, stop_name: s.name });
+                      await post(b + "/checklist", {
+                        ...v,
+                        stop_day: n,
+                        stop_name: s.name,
+                      });
                       f.reset();
                     });
                   }}
@@ -313,7 +413,9 @@ export default function Journey({ t }: { t: Data }) {
           </article>
         );
       })}
-      {route && <RouteDetails {...route} t={t} day={n} live={live} close={() => show(undefined)} />}
+      {route && (
+        <RouteDetails {...route} t={t} day={n} live={live && !d.following} close={() => show(undefined)} />
+      )}
     </section>
   );
 }

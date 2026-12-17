@@ -171,6 +171,7 @@ def test_skipped_stop_identical_dups_presets_and_revoked_cover(client, make_user
     client.post(f"/invites/{code}/accept", headers=b["headers"])
 
     client.post(f"/trips/{tid}/start", headers=a["headers"])
+    client.post(f"/trips/{tid}/live/1/mode/independent", headers=b["headers"]).raise_for_status()
     # B skips stop (1, 0) while A visits stop (1, 0)
     client.post(f"/trips/{tid}/stops/1/0/reach", headers=a["headers"])
     client.post(f"/trips/{tid}/stops/1/0/skip", headers=b["headers"])

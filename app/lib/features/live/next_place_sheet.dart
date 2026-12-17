@@ -118,7 +118,7 @@ class _NextPlaceSheetState extends ConsumerState<NextPlaceSheet> {
     return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Flexible(child: SingleChildScrollView(child: _routeDetails(context))),
       const SizedBox(height: 14),
-      OutlinedButton(onPressed: () => Navigator.pop(context, true), child: const Text("🚗  I'm going")),
+      OutlinedButton(onPressed: () => Navigator.pop(context, true), child: Text(widget.from['leading'] == true ? 'Go together' : "I'm going")),
       TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Later')),
     ]);
   }

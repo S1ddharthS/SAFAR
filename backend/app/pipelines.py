@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import copy
 import logging
+import threading
+
+from sqlalchemy.exc import IntegrityError
 from datetime import timedelta
 from collections import Counter
 
@@ -58,7 +61,17 @@ def verify_plan_locations(trip_id: str) -> None:
         with SessionLocal() as db:
             trip = db.get(Trip, trip_id)
             if trip is not None:
-                trip.plan_json = plan
+                # Do not replace new stops or photos saved while geocoding was running.
+                db.refresh(trip, with_for_update=True)
+                latest = copy.deepcopy(trip.plan_json or {})
+                pins = {place_images.place_key(i): i for d in plan.get("days", []) for i in d.get("items", [])
+                        if i.get("geo_verified")}
+                for d in latest.get("days", []):
+                    for item in d.get("items", []):
+                        pin = pins.get(place_images.place_key(item))
+                        if pin and not item.get("geo_verified"):
+                            item.update(lat=pin["lat"], lon=pin["lon"], geo_verified=True)
+                trip.plan_json = latest
                 db.commit()
     # Pictures run after the coordinates are final, so the distance check uses them.
     add_plan_images(trip_id)
@@ -67,7 +80,9 @@ def verify_plan_locations(trip_id: str) -> None:
 # --------------------------------------------------------------------------- plan pictures
 
 
-MISS_RETRY = timedelta(days=30)
+MISS_RETRY = timedelta(days=1)
+_image_lock = threading.Lock()
+_loading_images: set[str] = set()
 
 
 def preview_images(plan: dict) -> None:
@@ -100,7 +115,7 @@ def _cached(key: str, fetch, cache_misses: bool = True) -> dict | None:
     key = key[:300]
     with SessionLocal() as db:
         row = db.get(PlaceImage, key)
-        if row is not None and (row.url or row.created_at > utcnow() - MISS_RETRY):
+        if row is not None and (row.url or (row.source == "miss_v2" and row.created_at > utcnow() - MISS_RETRY)):
             return {"url": row.url, "credit": row.credit, "title": row.title} if row.url else None
     try:
         hit = fetch()
@@ -111,6 +126,8 @@ def _cached(key: str, fetch, cache_misses: bool = True) -> dict | None:
         return None
     with SessionLocal() as db:
         old = db.get(PlaceImage, key)
+        if old and old.url:
+            return {"url": old.url, "credit": old.credit, "title": old.title}
         if old is not None:
             db.delete(old)
             db.flush()
@@ -119,14 +136,33 @@ def _cached(key: str, fetch, cache_misses: bool = True) -> dict | None:
             url=(hit or {}).get("url", "")[:600],
             credit=(hit or {}).get("credit", "")[:200],
             title=(hit or {}).get("title", "")[:200],
-            source=(hit or {}).get("source", "none")[:16],
+            source=(hit or {}).get("source", "miss_v2")[:16],
         ))
-        db.commit()
+        try:
+            db.commit()
+        except IntegrityError:
+            db.rollback()
+            existing = db.get(PlaceImage, key)
+            if existing and existing.url:
+                return {"url": existing.url, "credit": existing.credit, "title": existing.title}
+            if not existing:
+                raise
     return hit
 
 
 def add_plan_images(trip_id: str) -> None:
-    """Wikipedia photo per place, Unsplash/Wikipedia photo per day. Cached per place."""
+    with _image_lock:
+        if trip_id in _loading_images:
+            return
+        _loading_images.add(trip_id)
+    try:
+        _add_plan_images(trip_id)
+    finally:
+        with _image_lock:
+            _loading_images.discard(trip_id)
+
+
+def _add_plan_images(trip_id: str) -> None:
     if not settings.enable_covers:
         return
     with SessionLocal() as db:
@@ -142,17 +178,17 @@ def add_plan_images(trip_id: str) -> None:
     def day(key: str, info: dict):
         return _cached(key, lambda: place_images.day_picture(info["town"], info["region"]), cache_misses=False)
 
-    if not place_images.enrich_plan(plan, place, day):
-        return
-    with SessionLocal() as db:
-        trip = db.get(Trip, trip_id)
-        if trip is None or not trip.plan_json:
-            return
-        trip.plan_json = _merge_images(trip.plan_json, plan)
-        db.commit()
+    def save_day(completed):
+        with SessionLocal() as db:
+            current = db.get(Trip, trip_id, with_for_update=True)
+            if current and current.plan_json:
+                current.plan_json = _merge_images(current.plan_json, {"days": [completed]})
+                db.commit()
+
+    place_images.enrich_plan(plan, place, day, save_day)
 
 
-_IMAGE_KEYS = ("image", "image_credit", "image_title", "image_checked")
+_IMAGE_KEYS = ("image", "image_credit", "image_title", "image_checked", "image_retry_at")
 
 
 def _merge_images(current: dict, enriched: dict) -> dict:
@@ -164,12 +200,12 @@ def _merge_images(current: dict, enriched: dict) -> dict:
         src = by_day.get(d.get("day"))
         if not src:
             continue
-        if src.get("base") == d.get("base"):
+        if src.get("base") == d.get("base") and not d.get("image"):
             d.update({k: src[k] for k in _IMAGE_KEYS if k in src})
-        items = {i.get("name"): i for i in src.get("items", [])}
+        items = {place_images.place_key(i): i for i in src.get("items", [])}
         for item in d.get("items", []):
-            match = items.get(item.get("name"))
-            if match:
+            match = items.get(place_images.place_key(item))
+            if match and not item.get("image"):
                 item.update({k: match[k] for k in _IMAGE_KEYS if k in match})
     return out
 
@@ -179,7 +215,7 @@ def backfill_plan_images(limit: int = 25) -> None:
     with SessionLocal() as db:
         ids = [
             t.id for t in db.query(Trip).filter(Trip.plan_json.isnot(None)).limit(200)
-            if any("image_checked" not in d for d in (t.plan_json or {}).get("days", []))
+            if place_images.pending(t.plan_json)
         ][:limit]
     for trip_id in ids:
         add_plan_images(trip_id)

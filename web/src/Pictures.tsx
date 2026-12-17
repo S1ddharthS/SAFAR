@@ -218,9 +218,10 @@ export function useTripImages(id: string) {
   return useData("/trips/" + id, (t) => {
     if (!t || Date.now() - started > 240000) return false;
     const days: Data[] = t.plan?.days || [];
-    return days.some(
-      (d) => (!d.image_checked && !d.image) || d.items?.some((i: Data) => !i.image_checked && !i.image),
-    ) ||
+    return (t.images_pending ??
+      days.some(
+        (d) => (!d.image_checked && !d.image) || d.items?.some((i: Data) => !i.image_checked && !i.image),
+      )) ||
       (!t.cover_url && Date.now() - started < 90000)
       ? 15000
       : false;

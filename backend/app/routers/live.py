@@ -103,6 +103,13 @@ def resume_trip(trip_id: str, user: User = Depends(current_user), db: Session = 
     return live.live_payload(db, trip, user.id)
 
 
+def _lock_journey(db: Session, trip: Trip) -> None:
+    # Serialize the read/check/write sequence across FastAPI workers on Postgres.
+    if db.get_bind().dialect.name == "sqlite":
+        db.query(Trip).filter(Trip.id == trip.id).update({Trip.status: Trip.status}, synchronize_session=False)
+    db.refresh(trip, with_for_update=True)
+
+
 def _stop(trip: Trip, day: int, index: int) -> dict:
     for d in live.plan_days(trip):
         if d.get("day") == day:
@@ -110,6 +117,60 @@ def _stop(trip: Trip, day: int, index: int) -> dict:
             if 0 <= index < len(items):
                 return items[index]
     raise HTTPException(status.HTTP_404_NOT_FOUND, "That place is not in the plan")
+
+
+def _clear_movement(visit, now):
+    visit.status = ""
+    visit.went_at = visit.reached_at = visit.left_at = None
+    visit.updated_at = now
+
+
+def _close_other_stops(db, trip_id, actors, day, index, now, reporter):
+    for other in db.query(StopVisit).filter(
+        StopVisit.trip_id == trip_id, StopVisit.user_id.in_(actors),
+        StopVisit.status.in_(["reached", "on_way"]),
+        (StopVisit.day != day) | (StopVisit.item_index != index),
+    ):
+        if other.status == "on_way":
+            _clear_movement(other, now)
+        else:
+            other.status, other.left_at, other.updated_at = "left", now, now
+        other.via_host = other.user_id != reporter
+
+
+@router.post("/trips/{trip_id}/live/{day}/mode/{mode}")
+def travel_mode(trip_id: str, day: int, mode: str, user: User = Depends(current_user),
+                db: Session = Depends(get_db)):
+    trip = require_member(db, trip_id, user)
+    _lock_journey(db, trip)
+    if mode not in ("together", "independent") or not any(d.get("day") == day for d in live.plan_days(trip)):
+        raise HTTPException(422, "Invalid travel mode or day")
+    if live.trip_state.effective_status(trip) != "live":
+        raise HTTPException(409, "This trip is not live")
+    if user.id == trip.owner_id:
+        raise HTTPException(403, "The host leads the group")
+    member = next(m for m in trip.members if m.user_id == user.id)
+    if mode == "together" and member.independent:
+        # Catch up to the host without rewriting completed personal visits.
+        rows = db.query(StopVisit).filter_by(trip_id=trip.id, day=day).all()
+        mine = {v.item_index: v for v in rows if v.user_id == user.id}
+        host = [v for v in rows if v.user_id == trip.owner_id and v.status]
+        for source in host:
+            target = mine.get(source.item_index)
+            if source.status in ("reached", "on_way"):
+                _close_other_stops(db, trip.id, {user.id}, day, source.item_index, utcnow(), trip.owner_id)
+            elif target and target.status in ("left", "skipped"):
+                continue
+            if target is None:
+                target = StopVisit(trip_id=trip.id, user_id=user.id, day=day,
+                                   item_index=source.item_index, item_name=source.item_name)
+                db.add(target)
+            target.status, target.via_host = source.status, True
+            target.updated_at, target.went_at = source.updated_at, source.went_at
+            target.reached_at, target.left_at = source.reached_at, source.left_at
+    member.independent = mode == "independent"
+    db.commit()
+    return live.live_payload(db, trip, user.id, day)
 
 
 @router.post("/trips/{trip_id}/stops/{day}/{index}/{action}")
@@ -125,55 +186,59 @@ def stop_action(
     trip = require_member(db, trip_id, user)
     if action not in ACTIONS and action != "undo":
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Unknown action")
+    _lock_journey(db, trip)
     if trip.status != "live" or live.trip_state.effective_status(trip) != "live":
         raise HTTPException(
             status.HTTP_409_CONFLICT,
             "This trip has ended" if trip.status == "ended" or trip.status == "live" else "Start the trip first",
         )
     item = _stop(trip, day, index)
+    if body and body.journey_version is not None:
+        items = next(d["items"] for d in live.plan_days(trip) if d.get("day") == day)
+        visits = db.query(StopVisit).filter_by(trip_id=trip.id, user_id=user.id, day=day).all()
+        if live.journey_version(items, visits, user.id) != body.journey_version:
+            raise HTTPException(409, "Your journey changed. Check the latest stop before trying again.")
     name = str(item.get("name", ""))[:200]
-    visit = (
-        db.query(StopVisit)
-        .filter_by(trip_id=trip.id, user_id=user.id, day=day, item_index=index)
-        .one_or_none()
-    )
+    independent = {m.user_id for m in trip.members if m.independent}
+    if user.id != trip.owner_id and user.id not in independent:
+        raise HTTPException(409, "The host is moving the group. Choose Travel separately first.")
+    actors = {user.id}
+    if user.id == trip.owner_id:
+        actors.update(m.user_id for m in trip.members if not m.independent)
 
-    if action == "undo":
-        if visit is not None:
-            db.delete(visit)
-            db.commit()
-        return live.live_payload(db, trip, user.id, day)
-
+    # Apply every movement in the same locked transaction. Notes and ratings stay personal.
+    rows = db.query(StopVisit).filter_by(trip_id=trip.id, day=day, item_index=index).all()
+    by_user = {v.user_id: v for v in rows}
+    first = action == "reach" and not any(v.reached_at for v in rows)
     now = utcnow()
-    new_status = ACTIONS[action]
-    first_to_reach = new_status == "reached" and not (
-        db.query(StopVisit)
-        .filter(StopVisit.trip_id == trip.id, StopVisit.day == day, StopVisit.item_index == index,
-                StopVisit.reached_at.isnot(None), StopVisit.user_id != user.id)
-        .count()
-    )
-    if visit is None:
-        visit = StopVisit(trip_id=trip.id, user_id=user.id, day=day, item_index=index, item_name=name)
-        db.add(visit)
-    visit.status, visit.updated_at = new_status, now
-    if new_status == "on_way":
-        visit.went_at = visit.went_at or now
-    elif new_status == "reached":
-        already_reached = visit.reached_at is not None
-        visit.reached_at = visit.reached_at or now
-        first_to_reach = first_to_reach and not already_reached
-        # Reaching a new place means you left the one you were at.
-        for other in db.query(StopVisit).filter(
-            StopVisit.trip_id == trip.id, StopVisit.user_id == user.id, StopVisit.status == "reached",
-            StopVisit.id != visit.id,
-        ):
-            other.status, other.left_at, other.updated_at = "left", other.left_at or now, now
-    elif new_status == "left":
-        visit.reached_at = visit.reached_at or now
-        visit.left_at = now
+    if action in ("go", "reach"):
+        _close_other_stops(db, trip.id, actors, day, index, now, user.id)
+    for uid in actors:
+        visit = by_user.get(uid)
+        if action == "undo":
+            if visit and (uid == user.id or visit.via_host):
+                _clear_movement(visit, now)
+            continue
+        if visit is None:
+            visit = StopVisit(trip_id=trip.id, user_id=uid, day=day, item_index=index, item_name=name)
+            db.add(visit)
+        elif visit.status == ACTIONS[action]:
+            continue
+        visit.status, visit.updated_at, visit.via_host = ACTIONS[action], now, uid != user.id
+        visit.left_at = None
+        if action == "go":
+            visit.went_at, visit.reached_at = now, None
+        elif action == "reach":
+            visit.reached_at = now
+        elif action == "leave":
+            visit.reached_at = visit.reached_at or now
+            visit.left_at = now
+        elif action == "skip":
+            visit.went_at = visit.reached_at = None
 
-    if first_to_reach:
-        system_message(db, trip.id, f"📍 {user.name} reached {name}")
+    if first:
+        who = "The group" if len(actors) > 1 else user.name
+        system_message(db, trip.id, f"📍 {who} reached {name}")
     db.commit()
     return live.live_payload(db, trip, user.id, day)
 
@@ -185,6 +250,7 @@ def rate_stop(
 ):
     """Hearts and a one-line memory for a place."""
     trip = require_member(db, trip_id, user)
+    _lock_journey(db, trip)
     item = _stop(trip, day, index)
     visit = (
         db.query(StopVisit)
@@ -193,13 +259,12 @@ def rate_stop(
     )
     if visit is None:
         visit = StopVisit(trip_id=trip.id, user_id=user.id, day=day, item_index=index,
-                          item_name=str(item.get("name", ""))[:200], status="reached", reached_at=utcnow())
+                          item_name=str(item.get("name", ""))[:200], status="")
         db.add(visit)
     if body.rating is not None:
         visit.rating = body.rating
     if body.note is not None:
         visit.note = body.note.strip()
-    visit.updated_at = utcnow()
     db.commit()
     return live.live_payload(db, trip, user.id, day)
 
@@ -256,6 +321,7 @@ def insert_stop(
 ):
     """Add a stop found on the way into today's plan, right after the place you left."""
     trip = require_member(db, trip_id, user)
+    _lock_journey(db, trip)
     plan = copy.deepcopy(trip.plan_json or {})
     plan_day = next((d for d in plan.get("days", []) if d.get("day") == day), None)
     if plan_day is None:

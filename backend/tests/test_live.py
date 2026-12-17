@@ -50,6 +50,7 @@ def test_reach_leave_skip_flow(client, make_user):
     tid = trip["id"]
     client.post(f"/trips/{tid}/start", headers=host["headers"])
 
+    client.post(f"/trips/{tid}/live/1/mode/independent", headers=friend["headers"]).raise_for_status()
     r = client.post(f"/trips/{tid}/stops/1/0/reach", headers=friend["headers"]).json()
     assert r["stops"][0]["status"] == "reached" and r["current_index"] == 0 and r["next_index"] == 1
     # The host sees the group status, but their own is still empty.
@@ -59,9 +60,10 @@ def test_reach_leave_skip_flow(client, make_user):
 
     # Reaching the next place auto-leaves the previous one.
     r = client.post(f"/trips/{tid}/stops/1/1/reach", headers=friend["headers"]).json()
-    assert r["stops"][0]["status"] == "left" and r["stops"][0]["left_at"]
+    assert r["stops"][0]["my_status"] == "left" and r["stops"][0]["left_at"]
+    assert r["stops"][0]["status"] == "" and r["group_done"] == 0
     r = client.post(f"/trips/{tid}/stops/1/1/leave", headers=friend["headers"]).json()
-    assert r["stops"][1]["status"] == "left" and r["progress"]["done"] == 2
+    assert r["stops"][1]["my_status"] == "left" and r["progress"]["done"] == 2
 
     for i in range(2, len(r["stops"])):
         r = client.post(f"/trips/{tid}/stops/1/{i}/skip", headers=friend["headers"]).json()
@@ -194,3 +196,108 @@ def test_route_endpoint_and_insert_shifts_progress(client, make_user, monkeypatc
     # The place I was at moved down one position, and kept its "reached" status.
     assert r["stops"][2]["status"] == "reached" and r["stops"][1]["status"] == ""
     assert r["stops"][0]["status"] == "left"
+
+def test_personal_progress_and_stale_actions(client, make_user):
+    host, friend = make_user("Host"), make_user("Priya")
+    trip = _trip(client, host)
+    _join(client, trip, host, friend)
+    base = "/trips/" + trip["id"]
+    client.post(base + "/start", headers=host["headers"]).raise_for_status()
+
+    def view(who):
+        return client.get(base + "/live", headers=who["headers"]).json()
+
+    def act(who, screen, index, action):
+        return client.post(f"{base}/stops/1/{index}/{action}", headers=who["headers"],
+                           json={"journey_version": screen["stops"][index]["journey_version"]})
+
+    client.post(base + "/live/1/mode/independent", headers=friend["headers"]).raise_for_status()
+    mine, theirs = view(host), view(friend)
+    assert len(mine["travellers"]) == 2
+    assert all(t["updated_at"] is None for t in mine["travellers"])
+    reached = act(host, mine, 0, "reach").json()
+    assert act(friend, theirs, 0, "reach").status_code == 200
+    assert act(host, mine, 0, "skip").status_code == 409
+    moved = act(host, reached, 1, "go").json()
+    assert moved["progress"]["done"] == 1 and moved["group_done"] == 0
+    assert moved["stops"][0]["my_status"] == "left"
+    assert moved["stops"][0]["status"] == "reached"
+    assert next(t for t in moved["travellers"] if t["is_me"])["status"] == "on_way"
+    still_here = view(friend)
+    assert still_here["current_index"] == 0 and still_here["progress"]["done"] == 0
+    assert act(friend, still_here, 0, "leave").json()["group_done"] == 1
+    assert act(host, reached, 0, "undo").status_code == 409
+
+
+def test_old_report_is_not_fresh_and_notes_are_not_arrivals(client, make_user):
+    from app.models import StopVisit, utcnow
+    now = utcnow()
+    old = StopVisit(status="reached", updated_at=now - timedelta(minutes=21))
+    assert live.report(old, now)["stale"]
+    host = make_user("Host")
+    base = "/trips/" + _trip(client, host)["id"]
+    client.post(base + "/start", headers=host["headers"])
+    result = client.patch(base + "/stops/1/0", json={"note": "Try tea"}, headers=host["headers"]).json()
+    assert result["current_index"] is None
+    assert result["travellers"][0]["updated_at"] is None
+
+
+def test_simultaneous_updates_from_two_devices(client, make_user):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    owner = make_user("Two devices")
+    base = "/trips/" + _trip(client, owner)["id"]
+    screen = client.post(base + "/start", headers=owner["headers"]).json()
+    version = screen["stops"][0]["journey_version"]
+    gate = Barrier(2, timeout=10)
+
+    def send(action):
+        gate.wait()
+        return client.post(base + "/stops/1/0/" + action, headers=owner["headers"],
+                           json={"journey_version": version})
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(send, ["reach", "skip"]))
+    assert sorted(r.status_code for r in results) == [200, 409]
+    winner = next(r.json() for r in results if r.status_code == 200)
+    current = client.get(base + "/live", headers=owner["headers"]).json()
+    assert current["stops"][0]["my_status"] == winner["stops"][0]["my_status"]
+
+
+def test_together_by_default_stay_back_and_rejoin(client, make_user):
+    host, follower, friend = make_user("Host"), make_user("Ravi"), make_user("Uma")
+    trip = _trip(client, host)
+    for person in (follower, friend):
+        _join(client, trip, host, person)
+    base = "/trips/" + trip["id"]
+
+    def post(path, who=host):
+        r = client.post(base + path, headers=who["headers"])
+        r.raise_for_status()
+        return r.json()
+
+    def view(who):
+        return client.get(base + "/live", headers=who["headers"]).json()
+
+    assert post("/start")["leading"]
+    assert view(follower)["following"]
+    assert client.post(base + "/stops/1/0/reach", headers=friend["headers"]).status_code == 409
+    assert client.post(base + "/live/1/mode/independent", headers=host["headers"]).status_code == 403
+    assert post("/stops/1/0/reach")["together_count"] == 3
+    assert view(follower)["stops"][0]["via_host"]
+    assert post("/live/1/mode/independent", friend)["current_index"] == 0
+    assert post("/stops/1/0/leave")["together_count"] == 2
+    assert view(follower)["next_index"] == 1
+    assert view(follower)["stops"][0]["my_status"] == "left"
+    post("/stops/1/1/go")
+    assert view(follower)["stops"][1]["my_status"] == "on_way"
+    post("/stops/1/1/reach")
+    assert view(friend)["current_index"] == 0
+    assert view(follower)["current_index"] == 1
+    assert post("/live/1/mode/together", friend)["current_index"] == 1
+    assert post("/stops/1/1/leave")["group_done"] == 2
+    post("/stops/1/2/skip")
+    assert view(friend)["stops"][2]["my_status"] == "skipped"
+    post("/stops/1/2/undo")
+    assert view(friend)["stops"][2]["my_status"] == ""

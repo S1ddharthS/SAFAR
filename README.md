@@ -60,6 +60,10 @@ In a second terminal, run `npm ci` once in `web`, then `npm run dev`. See [web s
 
 ## 2. Flutter app
 
+For Android on Windows, start the backend separately, connect one phone with USB debugging enabled and run `.\run.cmd` from the `app` folder. The launcher selects the USB phone and forwards port 8000 automatically.
+
+For Chrome, run the following from the project root.
+
 ```powershell
 cd app
 flutter pub get

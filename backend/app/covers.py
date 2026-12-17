@@ -59,7 +59,10 @@ def _polite_get(url: str, params: dict) -> dict:
                 time.sleep(min(float(resp.headers.get("retry-after") or 5), 30))
                 continue
             try:
-                return resp.json()
+                data = resp.json()
+                if resp.is_error or "error" in data:
+                    raise LookupUnavailable(f"Wikimedia error: {resp.status_code}")
+                return data
             except ValueError as exc:
                 raise LookupUnavailable("bad response") from exc
     return {}

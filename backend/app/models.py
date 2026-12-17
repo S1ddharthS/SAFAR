@@ -91,6 +91,7 @@ class TripMember(Base):
     trip_id: Mapped[str] = mapped_column(ForeignKey("trips.id", ondelete="CASCADE"), index=True)
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     role: Mapped[str] = mapped_column(String(16), default="member")  # owner | member
+    independent: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     joined_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     last_read_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)  # trip chat
 
@@ -541,6 +542,7 @@ class StopVisit(Base):
     item_index: Mapped[int] = mapped_column(Integer)
     item_name: Mapped[str] = mapped_column(String(200), default="")
     status: Mapped[str] = mapped_column(String(8), default="on_way")  # on_way|reached|left|skipped
+    via_host: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     went_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     reached_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     left_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)

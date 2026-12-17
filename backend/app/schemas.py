@@ -166,6 +166,7 @@ class AssistantIn(BaseModel):
 
 
 class StopActionIn(BaseModel):
+    journey_version: str | None = Field(default=None, max_length=64)
     lat: float | None = None
     lon: float | None = None
 

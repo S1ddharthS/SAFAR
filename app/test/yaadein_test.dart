@@ -421,6 +421,7 @@ void main() {
             body: Column(children: [
               SizedBox(height: 50, width: 50, child: NetImage('/photos/p1/media/thumb')),
               SizedBox(height: 50, width: 50, child: NetImage('https://example.com/public.jpg')),
+              SizedBox(height: 50, width: 50, child: NetImage('https://thumb.wikimedia.org/place.jpg')),
             ]),
           ),
         ),
@@ -429,11 +430,13 @@ void main() {
     await tester.pump();
 
     final images = tester.widgetList<CachedNetworkImage>(find.byType(CachedNetworkImage)).toList();
-    expect(images.length, 2);
+    expect(images.length, 3);
     expect(images[0].cacheKey, 'user-A:http://localhost:8000/photos/p1/media/thumb');
     expect(images[0].httpHeaders, {'Authorization': 'Bearer tok-A'});
     expect(images[1].cacheKey, 'https://example.com/public.jpg');
     expect(images[1].httpHeaders, isNull);
+    expect(images[2].httpHeaders?['User-Agent'], startsWith('SAFAR'));
+    expect(images[2].httpHeaders?.containsKey('Authorization'), isFalse);
 
     sessionNotifier.signInAs(id: 'user-B', name: 'Bhavna', token: 'tok-B');
     await tester.pump();

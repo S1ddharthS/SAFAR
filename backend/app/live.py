@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 from datetime import date, timedelta
+from hashlib import sha256
+import json
 
 from sqlalchemy.orm import Session
 
@@ -10,7 +12,7 @@ from app import policy, trip_state
 from app.models import ChecklistItem, Photo, StopVisit, Trip, utcnow
 from app.serializers import iso, media_url
 
-# How far along a place is. The group shows the furthest any member has got.
+STALE_MINUTES = 20
 RANK = {"": 0, "on_way": 1, "reached": 2, "skipped": 3, "left": 4}
 
 
@@ -50,8 +52,29 @@ def can_start(trip: Trip, today: date | None = None) -> bool:
     return trip.start_date is None or today >= trip.start_date - timedelta(days=1)
 
 
-def group_status(visits: list[StopVisit]) -> str:
-    return max((v.status for v in visits), key=lambda s: RANK.get(s, 0), default="")
+def journey_version(items, visits, user_id: str) -> str:
+    # Only this traveller's actions and itinerary changes invalidate their screen.
+    rows = sorted((v.item_index, v.id, v.status, iso(v.updated_at)) for v in visits if v.user_id == user_id)
+    return sha256(json.dumps([items, rows], sort_keys=True).encode()).hexdigest()
+
+
+def group_status(visits, member_count: int) -> str:
+    states = {v.status for v in visits}
+    if "reached" in states:
+        return "reached"
+    if "on_way" in states:
+        return "on_way"
+    if member_count and len(visits) == member_count and states <= {"skipped", "left"}:
+        return "left" if "left" in states else "skipped"
+    return ""
+
+
+def report(visit, now):
+    if not visit or not visit.status:
+        return {"status": "", "updated_at": None, "minutes_ago": None, "stale": False}
+    minutes = max(0, int((now - visit.updated_at).total_seconds() // 60))
+    return {"status": visit.status, "updated_at": iso(visit.updated_at) + "Z",
+            "minutes_ago": minutes, "stale": minutes >= STALE_MINUTES}
 
 
 def live_payload(db: Session, trip: Trip, user_id: str, day: int | None = None) -> dict:
@@ -62,9 +85,30 @@ def live_payload(db: Session, trip: Trip, user_id: str, day: int | None = None) 
     items = plan_day.get("items", [])
 
     visits = db.query(StopVisit).filter(StopVisit.trip_id == trip.id, StopVisit.day == day).all()
+    independent = {m.user_id for m in trip.members if m.independent and m.user_id != trip.owner_id}
+    members = {m.user_id: m.user.name for m in trip.members}
+    visits = [v for v in visits if v.user_id in members]
+    now = utcnow()
+    personal = {v.item_index: v for v in visits if v.user_id == user_id}
+    latest = {}
     by_index: dict[int, list[StopVisit]] = {}
     for v in visits:
+        if not v.status:
+            continue
         by_index.setdefault(v.item_index, []).append(v)
+        # Auto-departure and arrival can share a timestamp. Prefer the destination.
+        key = (v.updated_at, v.status in ("reached", "on_way"))
+        if v.user_id not in latest or key > latest[v.user_id][0]:
+            latest[v.user_id] = (key, v)
+
+    travellers = []
+    for uid, name in members.items():
+        v = latest[uid][1] if uid in latest else None
+        travellers.append({"id": uid, "name": name, "is_me": uid == user_id,
+                           "independent": uid in independent, "is_host": uid == trip.owner_id,
+                           "via_host": bool(v and v.via_host),
+                           "place": v.item_name if v else None, **report(v, now)})
+    version = journey_version(items, visits, user_id)
 
     photos = (
         policy.permitted_photos_query(db, user_id, trip.id, "view")
@@ -85,9 +129,7 @@ def live_payload(db: Session, trip: Trip, user_id: str, day: int | None = None) 
     stops = []
     for index, item in enumerate(items):
         vs = by_index.get(index, [])
-        mine = next((v for v in vs if v.user_id == user_id), None)
-        reached = [v.reached_at for v in vs if v.reached_at]
-        left = [v.left_at for v in vs if v.left_at]
+        mine = personal.get(index)
         stop_photos = photos_by_index.get(index, [])
         name = str(item.get("name", ""))
         stops.append({
@@ -96,12 +138,14 @@ def live_payload(db: Session, trip: Trip, user_id: str, day: int | None = None) 
                 "name", "type", "area", "time", "tip", "description", "lat", "lon", "maps_url",
                 "image", "image_credit", "duration_min", "est_cost", "slot",
             )},
-            "status": group_status(vs),
+            "status": group_status(vs, len(members)),
+            "journey_version": version,
+            "via_host": bool(mine and mine.via_host),
             "my_status": mine.status if mine else "",
-            "reached_at": iso(min(reached)) if reached else None,
-            "left_at": iso(max(left)) if left else None,
+            "reached_at": iso(mine.reached_at) if mine else None,
+            "left_at": iso(mine.left_at) if mine else None,
             "people": [
-                {"id": v.user_id, "name": v.user.name, "status": v.status}
+                {"id": v.user_id, "name": members[v.user_id], **report(v, now)}
                 for v in sorted(vs, key=lambda v: v.updated_at)
             ],
             "my_rating": mine.rating if mine else None,
@@ -114,10 +158,10 @@ def live_payload(db: Session, trip: Trip, user_id: str, day: int | None = None) 
             ],
         })
 
-    current = next((s["index"] for s in stops if s["status"] == "reached"), None)
-    upcoming = [s["index"] for s in stops if RANK.get(s["status"], 0) < RANK["reached"]]
+    current = next((s["index"] for s in stops if s["my_status"] == "reached"), None)
+    upcoming = [s["index"] for s in stops if RANK.get(s["my_status"], 0) < RANK["reached"]]
     next_index = next((i for i in upcoming if i != current), None)
-    done = sum(1 for s in stops if RANK.get(s["status"], 0) >= RANK["skipped"])
+    done = sum(1 for s in stops if RANK.get(s["my_status"], 0) >= RANK["skipped"])
     return {
         "trip_id": trip.id,
         "title": trip.title,
@@ -127,7 +171,7 @@ def live_payload(db: Session, trip: Trip, user_id: str, day: int | None = None) 
         "ended_at": iso(trip.ended_at),
         "can_start": can_start(trip),
         "can_resume": trip_state.can_resume(trip),
-        "places_left_today": sum(1 for s in stops if RANK.get(s["status"], 0) < RANK["skipped"]),
+        "places_left_today": len(stops) - done,
         "days_left": max(0, len(days) - current_day),
         "is_owner": trip.owner_id == user_id,
         "today_day": current_day,
@@ -143,6 +187,12 @@ def live_payload(db: Session, trip: Trip, user_id: str, day: int | None = None) 
         "stops": stops,
         "current_index": current,
         "next_index": next_index,
+        "travellers": travellers,
+        "following": len(members) > 1 and user_id != trip.owner_id and user_id not in independent,
+        "leading": user_id == trip.owner_id and len(members) - len(independent) > 1,
+        "together_count": len(members) - len(independent),
+        "host_name": members.get(trip.owner_id, "Host"),
+        "group_done": sum(s["status"] in ("left", "skipped") for s in stops),
         "progress": {"done": done, "total": len(stops)},
         "day_complete": bool(stops) and done == len(stops),
         "has_next_day": day < len(days),

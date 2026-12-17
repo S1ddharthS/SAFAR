@@ -2,6 +2,7 @@
 import 'dart:async';
 
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -370,9 +371,12 @@ class NetImage extends ConsumerWidget {
     final session = ref.watch(sessionProvider);
     final url = api.url(path);
     final isServerMedia = url.isNotEmpty && (url.startsWith(api.baseUrl) || (path != null && path!.startsWith('/')));
+    final wiki = !kIsWeb && const {'thumb.wikimedia.org', 'upload.wikimedia.org'}.contains(Uri.tryParse(url)?.host);
     final headers = (isServerMedia && session.token != null && session.token!.isNotEmpty)
         ? {'Authorization': 'Bearer ${session.token}'}
-        : null;
+        : wiki
+            ? {'User-Agent': 'SAFAR-PBL-student-project/2.0 (https://github.com/S1ddharthS/SAFAR)'}
+            : null;
     final cacheKey = isServerMedia ? '${session.userId}:$url' : url;
     Widget child = url.isEmpty
         ? _ImageFallback(label: label)

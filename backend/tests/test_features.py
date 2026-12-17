@@ -311,5 +311,66 @@ def test_cover_429_does_not_mark_none(client, make_user, monkeypatch):
         "url": "https://images.example/munnar.jpg", "credit": "Wiki", "source": "wikipedia", "title": "Munnar",
     })
     pipelines.fetch_cover(trip["id"])
+    monkeypatch.setattr(settings, "enable_covers", False)
     t = client.get(f"/trips/{trip['id']}", headers=a["headers"]).json()
     assert t["cover_url"] == "https://images.example/munnar.jpg"
+
+
+def test_missing_venue_photo_recovers_on_read(client, make_user, monkeypatch):
+    from app import place_images
+    from app.config import settings
+    from app.models import PlaceImage
+    from app.db import SessionLocal
+
+    owner = make_user("Mina")
+    plan = kerala_plan(date.today())
+    plan["days"] = plan["days"][:1]
+    day = plan["days"][0]
+    day.update(image="existing-day", image_checked=True)
+    item = day["items"][0]
+    item.update(name="Saffron Cafe", type="food", image_checked=True)
+    item.pop("image", None)
+    day["items"] = [item]
+    trip = _trip(client, owner, plan=plan)
+    with SessionLocal() as db:
+        db.add(PlaceImage(key=place_images.place_key(item), url="", source="none"))
+        db.commit()
+    calls = []
+    def lookup(name, *_):
+        calls.append(name)
+        return {"url": "https://images.example/cafe.jpg", "credit": "Photographer", "source": "commons"}
+
+    monkeypatch.setattr(settings, "enable_covers", True)
+    monkeypatch.setattr(place_images, "wiki_place", lookup)
+    url = "/trips/" + trip["id"]
+    assert client.get(url, headers=owner["headers"]).json()["images_pending"]
+    result = client.get(url, headers=owner["headers"]).json()
+    assert not result["images_pending"] and calls == ["Saffron Cafe"]
+    restored = result["plan"]["days"][0]
+    assert restored["image"] == "existing-day"
+    assert restored["items"][0]["image_credit"] == "Photographer"
+
+
+def test_commons_nearby_requires_matching_name(monkeypatch):
+    from app import place_images as p
+    def search(*args):
+        return {"query": {"pages": {"1": {"title": "File:Lotus Cafe Mumbai.jpg",
+                "imageinfo": [{"mime": "image/jpeg", "thumburl": "https://example.com/cafe.jpg"}]}}}}
+    monkeypatch.setattr(p, "_polite_get", search)
+    monkeypatch.setattr(p, "_credit", lambda url: "Commons")
+    assert p.nearby_photo("Lotus Cafe", "Mumbai", 19, 72)["source"] == "commons"
+    assert not p.nearby_photo("Sunrise bakery", "Mumbai", 19, 72)
+
+
+def test_temporary_image_failure_backs_off_then_recovers(monkeypatch):
+    from app import place_images as p
+    item = {"name": "Hilltown Inn", "type": "stay", "image_checked": True}
+    plan = {"days": [{"image": "keep", "items": [item]}]}
+    def fail(*_):
+        raise p.LookupUnavailable()
+    assert p.enrich_plan(plan, fail, fail)
+    assert not p.pending(plan)
+    item["image_retry_at"] = 1
+    assert p.pending(plan)
+    assert p.enrich_plan(plan, lambda *_: {"url": "new"}, fail)
+    assert item["image"] == "new" and not p.pending(plan)

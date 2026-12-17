@@ -1,6 +1,6 @@
 """Photos for the places and days of a trip plan.
 
-Places inside a day use Wikipedia only: for named sights it returns the real
+Places use Wikipedia and nearby Wikimedia Commons photographs: for named sights it returns the real
 place, and every match is checked by name and, when both sides have
 coordinates, by distance. Day pictures show the night's town and use Unsplash
 first, falling back to Wikipedia. Lookups are cached in the place_images table.
@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import logging
 import re
+import time
 from typing import Callable
 
 from app import covers, geo
@@ -28,8 +29,19 @@ _GENERIC = {
     "sri", "shri", "lord", "great", "big", "little", "house", "centre", "center", "art", "arts",
 }
 MAX_KM = 25.0
-# Restaurants, hotels and transfers almost never have a Wikipedia photo: keep their icon.
-SKIP_TYPES = {"transport", "food", "stay"}
+# Transfers describe a journey, not a single venue.
+SKIP_TYPES = {"transport"}
+
+
+def due(target: dict) -> bool:
+    # Older plans marked even failed searches as checked forever.
+    return not target.get("image") and (target.get("image_retry_at") or 0) <= time.time()
+
+
+def pending(plan: dict | None) -> bool:
+    return any(due(d) or any(i.get("type") not in SKIP_TYPES and due(i) for i in d.get("items", []))
+               for d in (plan or {}).get("days", []))
+
 
 Lookup = Callable[[str, dict], dict | None]
 
@@ -85,15 +97,38 @@ def _credit(file_url: str) -> str:
     return covers._commons_credit(file_url)
 
 
+def nearby_photo(name: str, area: str, lat: float | None, lon: float | None) -> dict | None:
+    """Only accept nearby Commons photos whose filenames identify the venue."""
+    wanted = distinctive(name) - _words(area) - {"nearby", "stop", "stay", "exploring", "hotel"}
+    if not wanted or not lat or not lon:
+        return None
+    data = _polite_get(covers._COMMONS, {
+        "action": "query", "format": "json", "generator": "geosearch",
+        "ggscoord": f"{lat}|{lon}", "ggsradius": 650, "ggslimit": 24, "ggsnamespace": 6,
+        "prop": "imageinfo", "iiprop": "url|mime", "iiurlwidth": 800,
+    })
+    for page in data.get("query", {}).get("pages", {}).values():
+        title = page.get("title", "").removeprefix("File:")
+        info = (page.get("imageinfo") or [{}])[0]
+        url = info.get("thumburl")
+        if not url or _SKIP.search(url) or info.get("mime") not in {"image/jpeg", "image/png", "image/webp"}:
+            continue
+        if wanted <= _words(title):
+            return {"url": url, "title": title, "credit": _credit(url), "source": "commons"}
+    return None
+
+
 def wiki_place(name: str, area: str, lat: float | None, lon: float | None) -> dict | None:
     """Wikipedia photo of a specific place, with Commons credit."""
+    if not distinctive(name):
+        return None
     terms = [f"{name} {area}".strip(), name] if area and area.lower() not in name.lower() else [name]
     for term in terms:
         data = _search(term)
         found = pick_page(list(data.get("query", {}).get("pages", {}).values()), name, lat, lon)
         if found:
             return {**found, "credit": _credit(found["url"]), "source": "wikipedia"}
-    return None
+    return nearby_photo(name, area, lat, lon)
 
 
 def day_picture(town: str, region: str) -> dict | None:
@@ -110,43 +145,43 @@ def day_key(town: str, region: str) -> str:
     return f"day:{town}|{region}".lower()[:300]
 
 
-def enrich_plan(plan: dict, place: Lookup, day: Lookup) -> bool:
-    """Fill image / image_credit on days and items that were not looked up yet.
+def _record(target: dict, hit: dict | None, transient: bool = False) -> None:
+    target["image_checked"] = True
+    target["image_retry_at"] = 0 if hit else int(time.time()) + (600 if transient else 86400)
+    if hit:
+        target.update(image=hit["url"], image_credit=hit.get("credit", ""), image_title=hit.get("title", ""))
 
-    `place` and `day` do the (cached) lookups, so this stays testable offline.
-    Returns True if anything changed.
-    """
+
+def enrich_plan(plan: dict, place: Lookup, day: Lookup, save_day=None) -> bool:
+    """Fill missing pictures, publishing each completed day without waiting for later days."""
     region = str(plan.get("region") or "")
     changed = False
     used_towns: set[str] = set()
     for d in plan.get("days", []):
+        dirty = False
         for item in d.get("items", []):
-            if "image_checked" in item:
+            if not due(item) or item.get("type") in SKIP_TYPES:
                 continue
-            if item.get("type") not in SKIP_TYPES:
-                try:
-                    hit = place(place_key(item), item)
-                except LookupUnavailable:
-                    continue  # leave unchecked so the next run tries again
-                if hit:
-                    item["image"], item["image_credit"] = hit["url"], hit.get("credit", "")
-                    item["image_title"] = hit.get("title", "")
-            item["image_checked"] = True
-            changed = True
+            try:
+                _record(item, place(place_key(item), item))
+            except LookupUnavailable:
+                _record(item, None, transient=True)
+            dirty = True
         town = str(d.get("base") or "").strip()
-        if "image_checked" not in d:
+        if due(d) or (dirty and not d.get("image")):
             hit = None
+            transient = False
             try:
                 if town and town.lower() not in used_towns:
                     hit = day(day_key(town, region), {"town": town, "region": region})
             except LookupUnavailable:
-                hit = None
-            if not hit:  # same town as an earlier day, or nothing found: use the day's best place photo
-                hit = next(({"url": i["image"], "credit": i.get("image_credit", "")}
-                            for i in d.get("items", []) if i.get("image")), None)
-            if hit:
-                d["image"], d["image_credit"] = hit["url"], hit.get("credit", "")
-            d["image_checked"] = True
-            changed = True
+                transient = True
+            hit = hit or next(({"url": i["image"], "credit": i.get("image_credit", "")}
+                               for i in d.get("items", []) if i.get("image")), None)
+            _record(d, hit, transient)
+            dirty = True
         used_towns.add(town.lower())
+        if dirty and save_day:
+            save_day(d)
+        changed |= dirty
     return changed

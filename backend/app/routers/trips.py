@@ -4,7 +4,8 @@ from datetime import timedelta
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
-from app import ai, pipelines
+from app import ai, pipelines, place_images
+from app.config import settings
 from app.auth import current_user, get_trip, membership, require_member, require_owner
 from app.db import get_db
 from app.models import (
@@ -123,11 +124,15 @@ def create_trip(
 
 
 @router.get("/trips/{trip_id}")
-def read_trip(trip_id: str, user: User = Depends(current_user), db: Session = Depends(get_db)):
+def read_trip(trip_id: str, background: BackgroundTasks, user: User = Depends(current_user), db: Session = Depends(get_db)):
     trip = get_trip(db, trip_id)
     if not trip.is_public and membership(db, trip_id, user.id) is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Trip not found")
-    return trip_detail(db, trip, user.id)
+    detail = trip_detail(db, trip, user.id)
+    detail["images_pending"] = settings.enable_covers and place_images.pending(trip.plan_json)
+    if detail["images_pending"] and detail.get("my_role"):
+        background.add_task(pipelines.add_plan_images, trip.id)
+    return detail
 
 
 @router.patch("/trips/{trip_id}")

@@ -32,6 +32,9 @@ class _JourneyScreenState extends ConsumerState<JourneyScreen> {
   bool _busy = false;
   String? _error;
   Timer? _tick;
+  int _request = 0;
+  bool _refreshing = false;
+  bool _outOfSync = false;
 
   String get _id => widget.tripId;
 
@@ -40,7 +43,13 @@ class _JourneyScreenState extends ConsumerState<JourneyScreen> {
     super.initState();
     _load();
     // Refresh the "here for 32 min" timer and pick up friends' progress.
-    _tick = Timer.periodic(const Duration(seconds: 45), (_) => _load(quiet: true));
+    _tick = Timer.periodic(const Duration(seconds: 10), (timer) {
+      if (!_busy && !_refreshing && (_data?['status'] == 'live' || timer.tick % 4 == 0) &&
+          WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed &&
+          ModalRoute.of(context)?.isCurrent == true) {
+        _load(quiet: true);
+      }
+    });
   }
 
   @override
@@ -50,27 +59,46 @@ class _JourneyScreenState extends ConsumerState<JourneyScreen> {
   }
 
   Future<void> _load({bool quiet = false}) async {
+    if (_busy) return;
+    final request = ++_request;
+    _refreshing = true;
     try {
       final res = await ref.read(apiProvider).get('/trips/$_id/live', query: {if (_day != null) 'day': _day});
-      if (!mounted) return;
+      if (!mounted || request != _request) return;
       setState(() {
+        _outOfSync = false;
         _data = Map<String, dynamic>.from(res as Map);
         _day = _data!['day']['day'] as int?;
         _error = null;
       });
     } catch (e) {
-      if (mounted && !quiet) setState(() => _error = e.toString());
+      if (mounted && request == _request) {
+        setState(() {
+          _outOfSync = true;
+          if (!quiet) _error = e.toString();
+        });
+      }
+    } finally {
+      if (request == _request) _refreshing = false;
     }
   }
 
   Future<Json?> _post(String path, {Object? data, String method = 'post'}) async {
     if (_busy) return null;
+    ++_request;
+    _refreshing = false;
     setState(() => _busy = true);
     try {
       final api = ref.read(apiProvider);
       final res = method == 'patch' ? await api.patch(path, data: data) : await api.post(path, data: data);
       final json = Map<String, dynamic>.from(res as Map);
-      if (mounted) setState(() => _data = json);
+      if (mounted) {
+        setState(() {
+          _data = json;
+          _day = json['day']['day'] as int;
+          _outOfSync = false;
+        });
+      }
       return json;
     } catch (e) {
       if (mounted) toast(context, e.toString(), error: true);
@@ -82,7 +110,9 @@ class _JourneyScreenState extends ConsumerState<JourneyScreen> {
 
   Future<void> _act(Json stop, String action) async {
     final day = _data!['day']['day'];
-    final res = await _post('/trips/$_id/stops/$day/${stop['index']}/$action');
+    final res = await _post('/trips/$_id/stops/$day/${stop['index']}/$action',
+        data: {'journey_version': stop['journey_version']});
+    if (res == null && mounted && !_busy) await _load(quiet: true);
     if (res == null || !mounted) return;
     if (action == 'reach' || action == 'leave') HapticFeedback.mediumImpact();
     ref.invalidate(tripProvider(_id));
@@ -107,6 +137,8 @@ class _JourneyScreenState extends ConsumerState<JourneyScreen> {
         dayColor: _color,
         // A stop added from "on the way" becomes the next place.
         onInserted: (fresh) {
+          ++_request;
+          _refreshing = false;
           if (mounted) setState(() => _data = fresh);
         },
       ),
@@ -116,7 +148,7 @@ class _JourneyScreenState extends ConsumerState<JourneyScreen> {
     if (go == true && mounted && latest != null && target != null) await _act(_stops(latest)[target], 'go');
   }
 
-  List<Json> _stops(Json data) => ((data['stops'] as List?) ?? const []).map((e) => Json.from(e as Map)).toList();
+  List<Json> _stops(Json data) => personalStops(data);
 
   Color get _color => context.safar.day(_day ?? 1);
 
@@ -305,6 +337,7 @@ class _JourneyScreenState extends ConsumerState<JourneyScreen> {
   }
 
   void _switchDay(int day) {
+    if (_busy) return;
     setState(() => _day = day);
     _load();
   }
@@ -383,6 +416,16 @@ class _JourneyScreenState extends ConsumerState<JourneyScreen> {
                 )
               else if (!live)
                 _StartCard(data: data, color: _color, onStart: _start),
+              if (_outOfSync)
+                const Text('Updates paused. Pull down to refresh before relying on these check-ins.'),
+              if (live && (data['travellers'] as List? ?? []).length > 1)
+                GroupCheckIns(
+                  data: data,
+                  onToggle: _busy ? null : () async {
+                    final mode = data['following'] == true ? 'independent' : 'together';
+                    await _post('/trips/$_id/live/$day/mode/$mode');
+                  },
+                ),
               if (live) _Footsteps(done: data['progress']['done'] as int, total: data['progress']['total'] as int, color: _color),
               const SizedBox(height: 18),
               for (var i = 0; i < stops.length; i++) ...[
@@ -509,6 +552,81 @@ class _DayHeader extends StatelessWidget {
               child: Text('Photo: ${day['image_credit']}',
                   style: TextStyle(color: palette.paper.withValues(alpha: 0.8), fontSize: 9)),
             ),
+        ]),
+      ),
+    );
+  }
+}
+
+List<Json> personalStops(Json data) => ((data['stops'] as List?) ?? const [])
+    .map((e) => Json.from(e as Map)
+      ..['status'] = e['my_status'] ?? ''
+      ..['following'] = data['following'] == true
+      ..['leading'] = data['leading'] == true)
+    .toList();
+
+class GroupCheckIns extends StatelessWidget {
+  const GroupCheckIns({super.key, required this.data, this.onToggle});
+  final VoidCallback? onToggle;
+  final Json data;
+
+  String _report(Json person) {
+    final minutes = person['minutes_ago'] as int?;
+    if (minutes == null) return 'No update for this day';
+    final action = switch (person['status']) {
+      'on_way' => 'Heading to',
+      'reached' => 'Arrived at',
+      'skipped' => 'Skipped',
+      _ => 'Left',
+    };
+    final age = minutes == 0 ? 'just now' : minutes < 60 ? '$minutes min ago' : '${minutes ~/ 60}h ago';
+    final prefix = person['stale'] == true ? 'Last update: ' : '';
+    return '$prefix$action ${person['place']} - $age';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final people = (data['travellers'] as List).cast<Json>();
+    final following = data['following'] == true;
+    final host = data['is_owner'] == true;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: SafarCard(
+        padding: const EdgeInsets.symmetric(horizontal: 14),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          if (data['together_count'] != null) ...[
+            const SizedBox(height: 14),
+            Text(host ? "You're leading" : following ? "Following ${data['host_name']}" : 'Travelling separately',
+                style: context.texts.titleMedium),
+            const SizedBox(height: 4),
+            Text(host
+                ? "Your stop updates move ${data['together_count']} of ${people.length} people, including you."
+                : following ? 'The host updates stops for you. Staying back?'
+                : 'Only your own updates move you.'),
+            if (!host)
+              OutlinedButton.icon(
+                onPressed: onToggle,
+                icon: Icon(following ? Icons.directions_walk : Icons.groups_outlined),
+                label: Text(following ? 'Travel separately' : 'Rejoin group'),
+              ),
+          ],
+          ExpansionTile(
+          tilePadding: EdgeInsets.zero,
+          title: Text('Group check-ins (${people.length})'),
+          subtitle: Text("${data['group_done']} of ${data['progress']['total']} stops finished by everyone"),
+          children: [
+            for (final person in people)
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(person['is_me'] == true ? 'You' : person['name']),
+                subtitle: Text([
+                  if (person['independent'] == true) 'Separate',
+                  if (person['via_host'] == true) 'Via host',
+                  _report(person),
+                ].join(' - ')),
+              ),
+          ],
+        ),
         ]),
       ),
     );
@@ -716,7 +834,7 @@ class _DayComplete extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = context.safar;
-    final stops = ((data['stops'] as List?) ?? const []).map((e) => Json.from(e as Map)).toList();
+    final stops = personalStops(data);
     final visited = stops.where((s) => s['status'] == 'left').length;
     final photos = stops.fold<int>(0, (n, s) => n + (s['photo_count'] as int? ?? 0));
     final hearts = stops.where((s) => s['my_rating'] != null).map((s) => s['my_rating'] as int).toList();
