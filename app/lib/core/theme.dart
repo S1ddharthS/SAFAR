@@ -9,6 +9,16 @@ const kSerif = 'SafarSerif';
 
 /// Curated SAFAR visual presets inspired by ThreeUI WebGL shaders.
 enum SafarThemePreset {
+  classic(
+    title: 'SAFAR Classic',
+    subtitle: 'Original cream, ink and warm orange',
+    preferredMode: ThemeMode.system,
+    shaderMode: 0,
+    swatchBg: Color(0xFFF5F2EA),
+    swatchCard: Color(0xFFFFFFFF),
+    swatchAccent: Color(0xFFC24D0A),
+    swatchSecondary: Color(0xFF0B7A6F),
+  ),
   editorial(
     title: 'Warm Editorial',
     subtitle: 'Cream paper, ink & sculpted topo relief',
@@ -549,9 +559,12 @@ class SafarPalette extends ThemeExtension<SafarPalette> {
     gradientEnd: Color(0xFF14B8A6),
   );
 
+  bool get isClassic => preset == SafarThemePreset.classic;
+
   static SafarPalette forPreset(SafarThemePreset preset, Brightness brightness) {
     final darkMode = brightness == Brightness.dark;
     return switch (preset) {
+      SafarThemePreset.classic => (darkMode ? dark : light).copyWith(preset: preset),
       SafarThemePreset.editorial => darkMode ? dark : light,
       SafarThemePreset.obsidian => darkMode ? obsidianDark : obsidianLight,
       SafarThemePreset.emerald => darkMode ? emeraldDark : emeraldLight,

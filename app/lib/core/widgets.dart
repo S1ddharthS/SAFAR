@@ -174,6 +174,25 @@ class SafarCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = context.safar;
+    if (palette.isClassic) {
+      final content = AnimatedContainer(
+        duration: const Duration(milliseconds: 200),
+        curve: Curves.easeOutCubic,
+        padding: padding,
+        decoration: BoxDecoration(
+          color: color ?? palette.surface,
+          borderRadius: BorderRadius.circular(radius),
+          border: Border.all(color: borderColor ?? palette.line, width: 0.85),
+          boxShadow: [BoxShadow(color: palette.shadow.withValues(alpha: 0.04), blurRadius: 16, offset: const Offset(0, 6))],
+        ),
+        child: child,
+      );
+      if (onTap == null) return content;
+      return Material(
+        color: Colors.transparent,
+        child: InkWell(onTap: onTap, borderRadius: BorderRadius.circular(radius), child: content),
+      );
+    }
     final br = BorderRadius.circular(radius);
     final customFill = color != null;
     final content = AnimatedContainer(
@@ -225,6 +244,22 @@ class HeroPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = context.safar;
+    if (palette.isClassic) {
+      return Container(
+        padding: padding,
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(26),
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [palette.surface, palette.emberSoft.withValues(alpha: 0.7)],
+          ),
+          border: Border.all(color: palette.line, width: 0.9),
+          boxShadow: [BoxShadow(color: palette.shadow.withValues(alpha: 0.08), blurRadius: 24, offset: const Offset(0, 12))],
+        ),
+        child: child,
+      );
+    }
     final radius = BorderRadius.circular(26);
     return Container(
       padding: padding,

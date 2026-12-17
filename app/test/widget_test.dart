@@ -87,8 +87,25 @@ void appFlowTests() {
 }
 
 void threeUiAndThemeTests() {
-  testWidgets('SafarTheme builds all 8 presets for light and dark brightness', (tester) async {
-    expect(SafarThemePreset.values.length, 8);
+  testWidgets('Classic uses the original solid cards and Material buttons', (tester) async {
+    await tester.pumpWidget(MaterialApp(
+      theme: SafarTheme.light(SafarThemePreset.classic),
+      home: Scaffold(
+        body: ThreeUiBackdrop(
+          child: ThreeGlassCard(
+            child: ThreeIgnitionButton(label: 'Plan', onPressed: () {}),
+          ),
+        ),
+      ),
+    ));
+    await tester.pumpAndSettle();
+    expect(find.byType(SafarCard), findsOneWidget);
+    expect(find.byType(FilledButton), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('SafarTheme builds all 9 presets for light and dark brightness', (tester) async {
+    expect(SafarThemePreset.values.length, 9);
     for (final preset in SafarThemePreset.values) {
       for (final brightness in Brightness.values) {
         final theme = SafarTheme.build(preset, brightness);
@@ -99,7 +116,7 @@ void threeUiAndThemeTests() {
     }
   });
 
-  testWidgets('ThreeUI buttons and Theme Studio switch across all 8 presets cleanly', (tester) async {
+  testWidgets('ThreeUI buttons and Theme Studio switch across all 9 presets cleanly', (tester) async {
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();
     await tester.pumpWidget(ProviderScope(

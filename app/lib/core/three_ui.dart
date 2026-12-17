@@ -11,6 +11,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 
 import 'theme.dart';
+import 'widgets.dart' show SafarCard;
 
 // ----------------------------------------------------------------- shader loader
 
@@ -50,7 +51,7 @@ mixin _ContinuousPhaseMixin<T extends StatefulWidget> on State<T>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final disabled = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    final disabled = context.safar.isClassic || (MediaQuery.maybeDisableAnimationsOf(context) ?? false);
     if (disabled != _animDisabled) {
       _animDisabled = disabled;
       if (disabled) {
@@ -134,6 +135,7 @@ class _ThreeUiBackdropState extends State<ThreeUiBackdrop>
   @override
   Widget build(BuildContext context) {
     final palette = context.safar;
+    if (palette.isClassic) return widget.child ?? const SizedBox.expand();
     final preset = widget.presetOverride ?? palette.preset;
     final inten = widget.intensity == ThreeUiBackdropIntensity.rich ? 1.0 : 0.78;
 
@@ -445,6 +447,13 @@ class _ThreeIgnitionButtonState extends State<ThreeIgnitionButton>
   @override
   Widget build(BuildContext context) {
     final palette = context.safar;
+    if (palette.isClassic) {
+      return _classicButton(
+        label: widget.label, icon: widget.icon, trailingIcon: widget.trailingIcon,
+        onPressed: widget.onPressed, loading: widget.loading,
+        expand: widget.expand, height: widget.height,
+      );
+    }
     final enabled = widget.onPressed != null && !widget.loading;
     final outerRadius = BorderRadius.circular(20);
     final innerRadius = BorderRadius.circular(14);
@@ -643,6 +652,13 @@ class _ThreeLiquidMetalButtonState extends State<ThreeLiquidMetalButton>
   @override
   Widget build(BuildContext context) {
     final palette = context.safar;
+    if (palette.isClassic) {
+      return _classicButton(
+        label: widget.label, icon: widget.icon, trailingIcon: widget.trailingIcon,
+        onPressed: widget.onPressed, loading: widget.loading,
+        expand: widget.expand, height: widget.height,
+      );
+    }
     final enabled = widget.onPressed != null && !widget.loading;
     final radius = BorderRadius.circular(999);
 
@@ -756,6 +772,13 @@ class _ThreeGradientBeamButtonState extends State<ThreeGradientBeamButton>
   @override
   Widget build(BuildContext context) {
     final palette = context.safar;
+    if (palette.isClassic) {
+      return _classicButton(
+        label: widget.label, icon: widget.icon, trailingIcon: widget.trailingIcon,
+        onPressed: widget.onPressed, loading: widget.loading,
+        expand: widget.expand, height: widget.height,
+      );
+    }
     final enabled = widget.onPressed != null && !widget.loading;
     final radius = BorderRadius.circular(999);
 
@@ -918,6 +941,13 @@ class ThreeTactileButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = context.safar;
+    if (palette.isClassic) {
+      return _classicButton(
+        label: label, icon: icon, trailingIcon: trailingIcon,
+        onPressed: onPressed, loading: loading,
+        expand: expand, height: height,
+      );
+    }
     final enabled = onPressed != null && !loading;
     final fill = enabled ? (accent ?? palette.ember) : palette.line;
     final fg = enabled
@@ -1055,6 +1085,13 @@ class _ThreeGlassButtonState extends State<ThreeGlassButton>
   @override
   Widget build(BuildContext context) {
     final palette = context.safar;
+    if (palette.isClassic) {
+      return _classicButton(
+        label: widget.label, icon: widget.icon, trailingIcon: widget.trailingIcon,
+        onPressed: widget.onPressed, loading: widget.loading,
+        expand: widget.expand, height: widget.height, outlined: true
+      );
+    }
     final enabled = widget.onPressed != null && !widget.loading;
     final radius = BorderRadius.circular(999);
 
@@ -1131,6 +1168,35 @@ class _ThreeGlassButtonState extends State<ThreeGlassButton>
     if (widget.expand) return SizedBox(width: double.infinity, child: inner);
     return IntrinsicWidth(child: inner);
   }
+}
+
+Widget _classicButton({
+  required String label,
+  required IconData? icon,
+  required IconData? trailingIcon,
+  required VoidCallback? onPressed,
+  required bool loading,
+  required bool expand,
+  required double height,
+  bool outlined = false,
+}) {
+  final content = Builder(
+    builder: (context) => _ButtonRow(
+      label: label,
+      icon: icon,
+      trailingIcon: trailingIcon,
+      loading: loading,
+      color: DefaultTextStyle.of(context).style.color ?? context.safar.ink,
+    ),
+  );
+  final action = loading ? null : onPressed;
+  return SizedBox(
+    width: expand ? double.infinity : null,
+    height: height,
+    child: outlined
+        ? OutlinedButton(onPressed: action, child: content)
+        : FilledButton(onPressed: action, child: content),
+  );
 }
 
 class _ButtonRow extends StatelessWidget {
@@ -1223,6 +1289,13 @@ class ThreeGlassCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = context.safar;
+    if (palette.isClassic) {
+      return SafarCard(
+        padding: padding, radius: radius, onTap: onTap,
+        borderColor: glowBorder ? accent ?? palette.ember : null,
+        child: child,
+      );
+    }
     final br = BorderRadius.circular(radius);
     final borderColor = glowBorder
         ? (accent ?? palette.ember).withValues(alpha: palette.isDark ? 0.58 : 0.42)

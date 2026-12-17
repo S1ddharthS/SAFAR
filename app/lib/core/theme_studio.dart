@@ -5,7 +5,7 @@ import 'theme.dart';
 import 'widgets.dart';
 
 /// Opens the interactive ThreeUI Theme Studio bottom sheet allowing users to
-/// switch between all 8 curated atmospheres and toggle Light / Dark / Auto mode.
+/// switch between presets and toggle Light / Dark / Auto mode.
 Future<void> showSafarThemeStudio(BuildContext context) {
   return showSafarSheet<void>(
     context,
@@ -29,7 +29,7 @@ class _ThemeStudioBody extends ConsumerWidget {
         children: [
           const SafarSheetHeader(
             title: 'Theme Studio',
-            subtitle: 'Pick a live shader atmosphere & surface brightness.',
+            subtitle: 'Choose a theme and brightness.',
           ),
           SafarSegmentedBar<ThemeMode>(
             selected: currentMode,
